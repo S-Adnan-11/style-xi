@@ -6,7 +6,8 @@ import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import tempfile
 
-from .campaign import inventory
+from .campaign import (VALIDATION_FAILURE, exclude_quarantined_fixtures, inventory,
+                       quarantine_failures, validate_collection_disposition)
 from .holds import held_matches
 from .pipeline import prepare_snapshot, replay
 from .storage import DataError, atomic_json, canonical, digest, exclusive, now, read_json
@@ -67,9 +68,31 @@ def _publish(stage, destination):
     stage.rmdir()
 
 
+def _reviewed_import(campaign, snapshots, fixtures, registry, decision):
+    imported = replay(snapshots)
+    quarantined, failures = quarantine_failures(imported, fixtures, snapshots)
+    disposed = None
+    if decision is not None:
+        disposed, error = validate_collection_disposition(decision, digest(campaign), failures)
+        _require(error is None, "collection_disposition_mismatch")
+        _require((decision["failure"]["provider"], disposed) in held_matches(registry),
+                 "quarantined_fixture_hold_missing")
+    _require(not imported["match_diagnostics"] and not (quarantined - {disposed}), "inputs_need_review")
+    if disposed is not None:
+        imported = exclude_quarantined_fixtures(imported, quarantined)
+    return imported, disposed
+
+
+def _ready_controls(ledger, account, checkpoint, batch, disposed):
+    _require(not ledger.get("halted") and not account.get("halted")
+             and (not checkpoint.get("halted")
+                  or (disposed is not None and checkpoint["halted"] == VALIDATION_FAILURE))
+             and batch.get("workflow_halted") is False, "campaign_not_ready")
+
+
 def capture_evaluation_snapshot(campaign, destination, *, protocol, match_holds,
                                 implementation_files=None, engine_files=None,
-                                code_revision=None, input_manifest=None):
+                                code_revision=None, input_manifest=None, collection_disposition=None):
     """Freeze inputs under the same two locks used by Campaign.run().
 
     Code mappings associate manifest labels with local files. An existing input
@@ -93,11 +116,16 @@ def capture_evaluation_snapshot(campaign, destination, *, protocol, match_holds,
         checkpoint = read_json(campaign.root / "checkpoint.json")
         batch_path, batch = _latest_batch(campaign)
         registry, gate = read_json(match_holds), status["field_validation_gate"]
-        _require(not status["halted"] and not status["uncertain_attempts"] and not status["failures"],
+        disposition_path = collection_disposition if collection_disposition is not None else campaign.collection_disposition
+        try:
+            disposition_raw = Path(disposition_path).read_bytes() if disposition_path is not None else None
+        except OSError:
+            raise DataError("evaluation_snapshot_collection_disposition_unreadable") from None
+        decision = _json(disposition_raw) if disposition_raw is not None else None
+        _require(not status["uncertain_attempts"] and not status["failures"],
                  "campaign_not_ready")
-        _require(not imported["match_diagnostics"]
-                 and not any(row["status"] == "quarantined" for row in imported["excluded_records"]),
-                 "inputs_need_review")
+        imported, disposed = _reviewed_import(campaign.manifest, snapshots, fixtures, registry, decision)
+        _ready_controls(ledger, account, checkpoint, batch, disposed)
         sources = []
         for snapshot in snapshots:
             source = Path(snapshot["source_file"])
@@ -119,6 +147,9 @@ def capture_evaluation_snapshot(campaign, destination, *, protocol, match_holds,
                     "competitions": campaign.manifest["competitions"],
                     "implementation_files": impl_hashes, "implementation_sha256": digest(impl_hashes),
                     "engine_files": engine_hashes, "public_revision": code_revision, "source_files": sources}
+        if decision is not None:
+            manifest.update(collection_disposition_sha256=_hash(disposition_raw),
+                            quarantine_failure_sha256=digest(decision["failure"]))
         if input_manifest is not None:
             original = read_json(input_manifest)
             _require(original == manifest, "input_manifest_changed")
@@ -146,6 +177,9 @@ def capture_evaluation_snapshot(campaign, destination, *, protocol, match_holds,
         save("checkpoint", "checkpoint.json", (campaign.root / "checkpoint.json").read_bytes())
         save("batch", "batch.json", batch_path.read_bytes(), manifest["batch_sha256"])
         save("holds", "holds.json", Path(match_holds).read_bytes())
+        if decision is not None:
+            save("collection_disposition", "collection-disposition.json", disposition_raw)
+            save("quarantine_failure", "quarantine-failure.json", canonical(decision["failure"]) + b"\n")
         if campaign.manifest.get("validation_gate"):
             save("gate", "gate.json", Path(campaign.manifest["validation_gate"]).read_bytes())
         else:
@@ -212,8 +246,6 @@ def _read_snapshot(directory, *, published=True, expected_snapshot_sha256=None,
     budget_id = digest(descriptor["source_campaign_root"])
     _require(ledger.get("campaign") == policy and account.get("campaign") == {**policy, "budget_id": budget_id}
              and checkpoint.get("manifest_sha256") == policy["manifest_sha256"], "campaign_anchor_changed")
-    _require(not any(doc.get("halted") for doc in (ledger, account, checkpoint))
-             and batch.get("workflow_halted") is False, "campaign_not_ready")
     attempts = ledger["attempts"]
     _require(digest(ledger) == manifest["ledger_sha256"] and len(attempts) == manifest["campaign_attempts"]
              == batch["campaign_attempts"], "ledger_changed")
@@ -253,18 +285,27 @@ def _read_snapshot(directory, *, published=True, expected_snapshot_sha256=None,
         _require(cached is not None and cached.get("stored_body_sha256") == attempt.get("snapshot_id")
                  and all(cached.get(key) == attempt.get(key) for key in ("endpoint", "parameters", "scope")),
                  "response_ledger_mismatch")
-    imported = replay(snapshots)
-    _require(digest(imported) == manifest["accepted_import_sha256"], "replay_changed")
-    _require(not imported["match_diagnostics"]
-             and not any(row["status"] == "quarantined" for row in imported["excluded_records"]), "inputs_need_review")
-    _require(campaign["competitions"] == manifest["competitions"], "scope_changed")
     _, fixtures = inventory(snapshots, manifest["competitions"], campaign["season"])
+    bindings = ("collection_disposition_sha256" in manifest, "quarantine_failure_sha256" in manifest,
+                "collection_disposition" in files, "quarantine_failure" in files)
+    _require(all(bindings) or not any(bindings), "disposition_binding_missing")
+    decision = load("collection_disposition") if all(bindings) else None
+    failure = load("quarantine_failure") if all(bindings) else None
+    if decision is not None:
+        _require(files["collection_disposition"]["sha256"] == manifest["collection_disposition_sha256"]
+                 and digest(failure) == manifest["quarantine_failure_sha256"]
+                 and digest(decision.get("failure")) == digest(failure), "disposition_binding_changed")
+    imported, disposed = _reviewed_import(campaign, snapshots, fixtures, registry, decision)
+    _ready_controls(ledger, account, checkpoint, batch, disposed)
+    _require(digest(imported) == manifest["accepted_import_sha256"], "replay_changed")
+    _require(campaign["competitions"] == manifest["competitions"], "scope_changed")
     calendar = [{"provider": "highlightly", "match_id": mid, "date": fixture.get("date")}
                 for mid, fixture in fixtures.items()]
     _require(digest(calendar) == manifest["calendar_sha256"], "calendar_changed")
     return {"manifest": manifest, "snapshots": snapshots, "import_result": imported,
             "calendar": calendar, "holds": registry, "gate": gate,
             "ledger": ledger, "account": account, "checkpoint": checkpoint,
+            "collection_disposition": decision, "quarantine_failure": failure,
             "verification": {"snapshot_sha256": snapshot_hash, "input_manifest_sha256": digest(manifest),
                              "campaign_attempts": len(attempts), "source_files": len(snapshots),
                              "regular_matches": len({(r["provider"], r["match_id"]) for r in imported["player_matches"]
