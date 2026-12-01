@@ -235,6 +235,10 @@ the failed fixture stays quarantined and excluded from campaign analysis. Offlin
 selection needs no credential; live requests retain every existing quota and
 integrity check.
 
+Freeze a completed batch with the [evaluation snapshot workflow](docs/evaluation-snapshots.md).
+Capture accepts the same explicit collection disposition, preserves the quarantined
+fixture and its analytical hold, and verifies later from bundled inputs only.
+
 The runner checkpoints coverage after each response. It records page offsets,
 limits, listed match IDs and acquisition state; it detects repeated/empty pages,
 duplicate IDs, changed snapshots, inconsistent totals and incomplete pages.
