@@ -26,6 +26,8 @@ def main(argv=None):
     capture.add_argument("--campaign", type=Path, required=True)
     capture.add_argument("--protocol", type=Path, required=True)
     capture.add_argument("--match-holds", type=Path, required=True)
+    capture.add_argument("--collection-disposition", type=Path,
+                         help="Freeze an exact collection-only decision; the fixture must remain held")
     capture.add_argument("--output", type=Path, required=True)
     capture.add_argument("--input-manifest", type=Path, help="Preserve an existing manifest only if every pin matches")
     capture.add_argument("--implementation-file", nargs=2, action="append", default=[], metavar=("LABEL", "PATH"))
@@ -46,7 +48,7 @@ def main(argv=None):
         result = capture_evaluation_snapshot(Campaign(args.campaign), args.output,
             protocol=args.protocol, match_holds=args.match_holds, input_manifest=args.input_manifest,
             implementation_files=dict(args.implementation_file), engine_files=engines,
-            code_revision=args.code_revision)
+            code_revision=args.code_revision, collection_disposition=args.collection_disposition)
     else:
         result = verify_evaluation_snapshot(args.snapshot, expected_snapshot_sha256=args.expected_sha256,
             expected_input_manifest_sha256=args.expected_input_manifest_sha256)

@@ -19,6 +19,19 @@ EXCLUDED_STAGES = ("Final", "Semi-finals", "Relegation round - Quarter-finals")
 VALIDATION_FAILURE = "required_field_or_identity_validation_failure"
 
 
+def validate_collection_disposition(decision, identity, failures):
+    """Bind a collection-only decision to one exact campaign and cached failure."""
+    if (not isinstance(decision, dict) or type(decision.get("version")) is not int
+            or decision["version"] != 1 or decision.get("manifest_sha256") != identity
+            or decision.get("disposition") != "continue_collection_keep_quarantined"
+            or decision.get("analytical_use_allowed") is not False
+            or not isinstance(decision.get("reason"), str) or not decision["reason"].strip()
+            or not isinstance(decision.get("failure"), dict)
+            or digest(decision["failure"]) not in {digest(f) for f in failures}):
+        return None, "collection_disposition_mismatch"
+    return decision["failure"]["match_id"], None
+
+
 def quarantine_failures(imported, fixtures, snapshots):
     """Identify exact cached contract failures, without granting collection clearance."""
     rejected = [r for r in imported["excluded_records"] if r["status"] == "quarantined"]
@@ -173,15 +186,7 @@ class Campaign:
             decision = read_json(self.collection_disposition)
         except DataError:
             return None, "collection_disposition_unreadable"
-        if (not isinstance(decision, dict) or type(decision.get("version")) is not int
-                or decision["version"] != 1 or decision.get("manifest_sha256") != self.identity
-                or decision.get("disposition") != "continue_collection_keep_quarantined"
-                or decision.get("analytical_use_allowed") is not False
-                or not isinstance(decision.get("reason"), str) or not decision["reason"].strip()
-                or not isinstance(decision.get("failure"), dict)
-                or digest(decision["failure"]) not in {digest(f) for f in failures}):
-            return None, "collection_disposition_mismatch"
-        return decision["failure"]["match_id"], None
+        return validate_collection_disposition(decision, self.identity, failures)
 
     def initialize(self):
         """Called once by a reviewed local setup; never silently replace existing scope."""
