@@ -56,6 +56,58 @@ class FakeConnection:
         pass
 
 
+class DrippingStream(io.RawIOBase):
+    def __init__(self, sock):
+        self.sock = sock
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        sock = self.sock
+        if sock.offset == len(sock.response):
+            return 0
+        # A non-dripping header arrives at once. Subsequent bytes arrive more
+        # often than the initial socket timeout, but exceed the total budget.
+        if sock.offset == 0 and not sock.drip_header:
+            data = sock.header
+        else:
+            delay = .4
+            if sock.timeout < delay:
+                sock.clock[0] += sock.timeout
+                raise TimeoutError("synthetic slow peer")
+            sock.clock[0] += delay
+            data = sock.response[sock.offset:sock.offset + 1]
+        size = min(len(buffer), len(data))
+        buffer[:size] = data[:size]
+        sock.offset += size
+        return size
+
+
+class DrippingSocket:
+    def __init__(self, raw, clock, *, drip_header):
+        self.header = (b"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: "
+                       + str(len(raw)).encode() + b"\r\nConnection: close\r\n\r\n")
+        self.response = self.header + raw
+        self.offset, self.timeout, self.clock = 0, 1, clock
+        self.drip_header = drip_header
+        self.timeouts = []
+
+    def settimeout(self, value):
+        self.timeout = value
+        self.timeouts.append(value)
+
+    def makefile(self, mode, buffering=-1):
+        stream = DrippingStream(self)
+        return stream if buffering == 0 else io.BufferedReader(stream)
+
+    def sendall(self, value):
+        pass
+
+    def close(self):
+        pass
+
+
 class PortraitTests(unittest.TestCase):
     def test_manifest_binds_external_digest_and_exact_source_person(self):
         value = {"schema_version": 1, "kind": "style_xi_portraits", "assets": [entry()]}
@@ -67,6 +119,22 @@ class PortraitTests(unittest.TestCase):
         value["assets"].append(entry())
         with self.assertRaisesRegex(DataError, "duplicate_identity"):
             assets.validate_manifest(value)
+
+    def test_optional_display_crop_is_bounded_and_does_not_change_raster_identity(self):
+        original = entry()
+        cropped = dict(original, display_crop={"x": .2, "y": .1, "width": .5, "height": .6})
+        self.assertEqual(assets.validate_entry(cropped)["sha256"], original["sha256"])
+        self.assertEqual(assets.validate_entry(original), original)
+        invalid = [None, {}, {"x": 0, "y": 0, "width": 1, "height": 1, "url": "https://bad.test"},
+                   {"x": -.1, "y": 0, "width": .5, "height": .5},
+                   {"x": .8, "y": 0, "width": .5, "height": .5},
+                   {"x": 0, "y": .8, "width": .5, "height": .5},
+                   {"x": 0, "y": 0, "width": .09, "height": .5},
+                   {"x": 0, "y": 0, "width": .5, "height": float("nan")},
+                   {"x": True, "y": 0, "width": .5, "height": .5}]
+        for crop in invalid:
+            with self.subTest(crop=crop), self.assertRaisesRegex(DataError, "display_crop"):
+                assets.validate_entry(dict(original, display_crop=crop))
 
     def test_valid_cached_portrait_offline_and_revoked_corrupt_missing_fallback(self):
         raw, value = raster(), entry()
@@ -154,6 +222,49 @@ class PortraitTests(unittest.TestCase):
                 FakeConnection.response = response
                 with self.assertRaises(DataError):
                     assets.download_portrait(entry()["source_url"], {"portraits.example.test"})
+
+    def test_header_and_body_drips_cannot_restart_the_total_deadline(self):
+        for drip_header in (True, False):
+            with self.subTest(drip_header=drip_header):
+                clock = [0.0]
+                sock = DrippingSocket(raster(), clock, drip_header=drip_header)
+                context = type("TestTLS", (), {"wrap_socket": lambda _, actual, server_hostname: actual})()
+                with patch.object(assets, "TOTAL_TIMEOUT", 1), \
+                        patch.object(assets.time, "monotonic", side_effect=lambda: clock[0]), \
+                        patch.object(assets, "_addresses", return_value=["8.8.8.8"]), \
+                        patch.object(assets.ssl, "create_default_context", return_value=context), \
+                        patch.object(assets.socket, "create_connection", return_value=sock):
+                    with self.assertRaises(DataError):
+                        assets.download_portrait(entry()["source_url"], {"portraits.example.test"})
+                self.assertLessEqual(clock[0], 1.0)
+                self.assertLess(sock.timeouts[-1], .4)
+
+    def test_tls_receives_only_budget_left_after_checked_ip_connection(self):
+        clock = [0.0]
+        sock = DrippingSocket(raster(), clock, drip_header=False)
+
+        def connect(address, timeout):
+            self.assertEqual(address, ("8.8.8.8", 443))
+            self.assertEqual(timeout, 1)
+            clock[0] += .8
+            return sock
+
+        def handshake(actual, server_hostname):
+            self.assertIs(actual, sock)
+            self.assertEqual(server_hostname, "portraits.example.test")
+            self.assertAlmostEqual(sock.timeout, .2)
+            clock[0] += sock.timeout
+            raise TimeoutError("synthetic stalled TLS")
+
+        context = type("TestTLS", (), {"wrap_socket": staticmethod(handshake)})()
+        with patch.object(assets, "TOTAL_TIMEOUT", 1), \
+                patch.object(assets.time, "monotonic", side_effect=lambda: clock[0]), \
+                patch.object(assets, "_addresses", return_value=["8.8.8.8"]), \
+                patch.object(assets.ssl, "create_default_context", return_value=context), \
+                patch.object(assets.socket, "create_connection", side_effect=connect):
+            with self.assertRaises(DataError):
+                assets.download_portrait(entry()["source_url"], {"portraits.example.test"})
+        self.assertAlmostEqual(clock[0], 1.0)
 
     def test_initials_and_no_generated_identity(self):
         self.assertEqual(assets.initials("Míra Reed"), "MR")
