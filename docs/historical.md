@@ -68,6 +68,20 @@ The default keeps the stricter stable-label behavior.
 
 `import_wyscout` accepts the exact matches, per-match events, players and teams
 tables. It retains match team IDs and never joins spells using `currentTeamId`.
+Pass an explicit operator-reviewed `stage_policy` for each source competition and
+season. The following invented scope shows its structure:
+
+```python
+stage_policy = {"schema_version": 1, "scopes": [
+    {"competition_id": 1, "season": 77, "stage": "regular",
+     "evidence": "Reviewed source competition-format record"}
+]}
+```
+
+Missing, unknown and nonregular scopes fail closed. Wyscout's `duration: Regular`
+describes match length; it does not establish a regular-season stage. Tournament
+or playoff matches cannot acquire that stage from their duration. This source
+scope declaration does not approve data or model serving.
 The conservative `wyscout-nominal-regulation-v1` recipe supports ordinary
 90-minute matches with explicit starting elevens and substitution minutes.
 Dismissal exposure and substitutions beyond minute 90 are unavailable; affected

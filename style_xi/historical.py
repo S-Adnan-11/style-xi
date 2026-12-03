@@ -5,7 +5,7 @@ from datetime import date
 import math
 import re
 
-from .storage import DataError
+from .storage import DataError, digest
 
 
 STATSBOMB_CONTRACT = "statsbomb-events-v1"
@@ -715,12 +715,37 @@ def wyscout_match(match, events, players, teams):
                            for key, reason in sorted(excluded.items())], "event_count": len(events)}
 
 
+def _wyscout_regular_stage_policy(value):
+    if value is None:
+        _fail("wyscout_regular_stage_policy_required")
+    if (not isinstance(value, dict) or set(value) != {"schema_version", "scopes"}
+            or type(value["schema_version"]) is not int or value["schema_version"] != 1
+            or not isinstance(value["scopes"], list) or not 1 <= len(value["scopes"]) <= 1000):
+        _fail("invalid_wyscout_stage_policy")
+    scopes = {}
+    for entry in value["scopes"]:
+        if (not isinstance(entry, dict)
+                or set(entry) != {"competition_id", "season", "stage", "evidence"}
+                or not _id(entry["competition_id"]) or not _id(entry["season"])
+                or not isinstance(entry["evidence"], str) or not entry["evidence"].strip()):
+            _fail("invalid_wyscout_stage_policy")
+        _label(entry["evidence"])
+        if entry["stage"] != "regular":
+            _fail("unsupported_wyscout_stage_policy")
+        key = (entry["competition_id"], entry["season"])
+        if key in scopes:
+            _fail("duplicate_wyscout_stage_policy_scope")
+        scopes[key] = entry
+    return scopes
+
+
 def import_wyscout(matches, match_events, players, teams, *, snapshot_id, season_label,
-                   period_start, period_end, held_match_ids=()):
+                   period_start, period_end, held_match_ids=(), stage_policy=None):
     """Convert exact Wyscout event files without using currentTeamId as a spell."""
     start, end = _day(period_start), _day(period_end)
     if start > end or not isinstance(matches, list) or not isinstance(match_events, dict):
         _fail("invalid_wyscout_input")
+    stage_scopes = _wyscout_regular_stage_policy(stage_policy)
     indexes = []
     for table in (players, teams):
         if not isinstance(table, list):
@@ -753,6 +778,8 @@ def import_wyscout(matches, match_events, players, teams, *, snapshot_id, season
         competition, season = match.get("competitionId"), match.get("seasonId")
         if not _id(competition) or not _id(season):
             _fail("missing_competition_or_season_identity")
+        if (competition, season) not in stage_scopes:
+            _fail("unreviewed_wyscout_regular_stage_scope")
         try:
             result = wyscout_match(match, match_events[mid], player_index, team_index)
         except DataError as error:
@@ -770,8 +797,15 @@ def import_wyscout(matches, match_events, players, teams, *, snapshot_id, season
     periods = _build_periods(groups, exclusions, snapshot_id=snapshot_id, season_label=season_label,
                             period_start=start, period_end=end, provider="wyscout", contract=WYSCOUT_CONTRACT,
                             exposure_recipe=WYSCOUT_EXPOSURE, registry=WYSCOUT_FEATURES, competition_names={})
+    policy_digest = digest(stage_policy)
+    for period in periods:
+        period["context"]["stage_policy_sha256"] = policy_digest
+        period["context"]["stage_policy_scope"] = {
+            "competition_id": period["identity"]["competition_id"],
+            "season": period["identity"]["season"], "stage": "regular"}
     return {"schema_version": 1, "provider": "wyscout", "feature_contract": WYSCOUT_CONTRACT,
             "snapshot_id": snapshot_id, "periods": periods, "exclusions": exclusions,
+            "stage_policy_sha256": policy_digest,
             "coverage": {"catalog_matches": len(matches), "accepted_matches": sorted(accepted),
                          "held_matches": sorted(held), "missing_payload_matches": sorted(missing),
                          "complete_season_claim": False}}

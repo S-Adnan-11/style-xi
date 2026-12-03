@@ -62,6 +62,12 @@ def wyscout_fixture():
     return match, events, players, teams
 
 
+def wyscout_stage_policy(competition=1, season=77, stage="regular"):
+    return {"schema_version": 1, "scopes": [
+        {"competition_id": competition, "season": season, "stage": stage,
+         "evidence": "Invented competition format review"}]}
+
+
 class HistoricalTests(unittest.TestCase):
     def test_elapsed_exposure_includes_both_halves_added_time(self):
         m, e, l = fixture()
@@ -249,13 +255,18 @@ class HistoricalTests(unittest.TestCase):
     def test_wyscout_uses_match_team_not_current_club(self):
         m, e, p, t = wyscout_fixture()
         result = import_wyscout([m], {100: e}, p, t, snapshot_id="snapshot:invented",
-                                season_label="2017/18", period_start="2017-07-01", period_end="2018-06-30")
+                                season_label="2017/18", period_start="2017-07-01", period_end="2018-06-30",
+                                stage_policy=wyscout_stage_policy())
         row = result["periods"][0]
         self.assertEqual(row["identity"]["team_id"], 10)
         self.assertEqual(row["identity"]["season"], 77)
         self.assertEqual(row["minutes"], 90)
         self.assertEqual(row["features"]["cross_pass_share"], 1)
         self.assertEqual(row["features"]["key_passes_per_90"], 1)
+        self.assertEqual(row["identity"]["stage"], "regular")
+        self.assertEqual(row["context"]["stage_policy_scope"],
+                         {"competition_id": 1, "season": 77, "stage": "regular"})
+        self.assertEqual(len(row["context"]["stage_policy_sha256"]), 64)
 
     def test_wyscout_added_time_substitution_is_not_clipped(self):
         m, e, p, t = wyscout_fixture()
@@ -268,9 +279,46 @@ class HistoricalTests(unittest.TestCase):
     def test_wyscout_missing_archive_is_not_accepted_as_zero_activity(self):
         m, _, p, t = wyscout_fixture()
         result = import_wyscout([m], {}, p, t, snapshot_id="snapshot:invented",
-                                season_label="2017/18", period_start="2017-07-01", period_end="2018-06-30")
+                                season_label="2017/18", period_start="2017-07-01", period_end="2018-06-30",
+                                stage_policy=wyscout_stage_policy())
         self.assertEqual(result["periods"], [])
         self.assertEqual(result["coverage"]["missing_payload_matches"], [100])
+
+    def test_wyscout_duration_does_not_establish_regular_competition_stage(self):
+        m, e, p, t = wyscout_fixture()
+        m.update(competitionId=444, label="Invented Cup Final")
+        self.assertEqual(m["duration"], "Regular")
+        options = dict(snapshot_id="snapshot:invented", season_label="2017/18",
+                       period_start="2017-07-01", period_end="2018-06-30")
+        with self.assertRaisesRegex(DataError, "stage_policy_required"):
+            import_wyscout([m], {100: e}, p, t, **options)
+        with self.assertRaisesRegex(DataError, "unreviewed_wyscout_regular_stage_scope"):
+            import_wyscout([m], {100: e}, p, t, stage_policy=wyscout_stage_policy(), **options)
+        with self.assertRaisesRegex(DataError, "unsupported_wyscout_stage_policy"):
+            import_wyscout([m], {100: e}, p, t,
+                           stage_policy=wyscout_stage_policy(444, stage="playoff"), **options)
+
+    def test_wyscout_stage_scope_preserves_exact_source_season(self):
+        m, e, p, t = wyscout_fixture()
+        with self.assertRaisesRegex(DataError, "unreviewed_wyscout_regular_stage_scope"):
+            import_wyscout([m], {100: e}, p, t, snapshot_id="snapshot:invented", season_label="2017/18",
+                           period_start="2017-07-01", period_end="2018-06-30",
+                           stage_policy=wyscout_stage_policy(season=78))
+
+    def test_wyscout_stage_policy_rejects_duplicate_and_unverified_scopes(self):
+        m, e, p, t = wyscout_fixture()
+        options = dict(snapshot_id="snapshot:invented", season_label="2017/18",
+                       period_start="2017-07-01", period_end="2018-06-30")
+        for policy in ({"schema_version": True, "scopes": []},
+                       wyscout_stage_policy(stage="unknown"), wyscout_stage_policy()):
+            if policy.get("schema_version") is not True and policy["scopes"][0]["stage"] == "regular":
+                policy["scopes"][0]["evidence"] = " "
+            with self.subTest(policy=policy), self.assertRaises(DataError):
+                import_wyscout([m], {100: e}, p, t, stage_policy=policy, **options)
+        duplicate = wyscout_stage_policy()
+        duplicate["scopes"].append(dict(duplicate["scopes"][0]))
+        with self.assertRaisesRegex(DataError, "duplicate_wyscout_stage_policy_scope"):
+            import_wyscout([m], {100: e}, p, t, stage_policy=duplicate, **options)
 
     def test_wyscout_missing_dismissal_status_is_not_zero(self):
         m, e, p, t = wyscout_fixture()
