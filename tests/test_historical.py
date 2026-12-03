@@ -263,6 +263,13 @@ class HistoricalTests(unittest.TestCase):
         self.assertEqual(result["periods"], [])
         self.assertEqual(result["coverage"]["missing_payload_matches"], [100])
 
+    def test_wyscout_missing_dismissal_status_is_not_zero(self):
+        m, e, p, t = wyscout_fixture()
+        del m["teamsData"]["10"]["formation"]["lineup"][0]["redCards"]
+        result = wyscout_match(m, e, {x["wyId"]: x for x in p}, {x["wyId"]: x for x in t})
+        self.assertFalse(any(x["player_id"] == 1000 for x in result["appearances"]))
+        self.assertEqual(result["exclusions"][0]["reason"], "historical_wyscout_dismissal_status_unavailable")
+
     def test_source_spelling_variants_preserve_aliases_without_identity_merge(self):
         m, e, l = fixture()
         second = deepcopy(m)

@@ -636,7 +636,14 @@ def wyscout_match(match, events, players, teams):
                 roster[(tid, pid)] = entry
                 if kind == "lineup":
                     active[(tid, pid)] = 0
-                if str(entry.get("redCards", "0")) not in ("0", "null"):
+                red = entry.get("redCards")
+                if ((type(red) is int and 0 <= red <= 10)
+                        or isinstance(red, str) and re.fullmatch(r"[0-9]{1,2}", red)):
+                    dismissed = int(red) > 0
+                else:
+                    excluded[(tid, pid)] = "historical_wyscout_dismissal_status_unavailable"
+                    dismissed = False
+                if dismissed:
                     excluded[(tid, pid)] = "historical_wyscout_dismissal_exposure_unavailable"
         substitutions = formation.get("substitutions")
         if not isinstance(substitutions, list):
