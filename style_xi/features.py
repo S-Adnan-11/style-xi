@@ -14,6 +14,13 @@ def _feature(key, family, label, definition, source_field, *, unit="actions_per_
             "denominator": denominator, "missing_policy": "unavailable_not_zero"}
 
 
+def _statsbomb_rate(key, family, label, definition, source_field):
+    return _feature(key, family, label, definition, source_field,
+                    unit="actions_per_90_elapsed_minutes",
+                    aggregation="90 * sum(event_count) / sum(elapsed_minutes)",
+                    denominator="elapsed_minutes")
+
+
 _RECENT_BASELINE = [
     _feature("passes_per_90", "circulation", "Passes", "Provider-recorded passes; restart inclusion unpublished.", "passesTotal"),
     _feature("dribbles_per_90", "take_ons", "Dribble attempts", "Provider-recorded dribble attempts; not carries.", "dribblesTotal"),
@@ -29,14 +36,14 @@ CONTRACTS = {
     "highlightly-activity-v2": _RECENT_BASELINE,
     "highlightly-enriched-v1": _RECENT_ENRICHED,
     "statsbomb-events-v1": [
-        _feature("passes_per_90", "passing", "Passes", "All StatsBomb Pass events, including source-labelled restarts.", "type.name=Pass"),
+        _statsbomb_rate("passes_per_90", "passing", "Passes", "All StatsBomb Pass events, including source-labelled restarts.", "type.name=Pass"),
         _feature("forward_pass_share", "passing", "Forward pass share", "Pass end x exceeds start x; unavailable if any pass lacks valid coordinates.", "Pass.location;pass.end_location", unit="fraction", aggregation="forward Pass events / all Pass events", denominator="all Pass events"),
-        _feature("dribbles_per_90", "take_ons", "Dribble attempts", "All source-labelled Dribble events; not carries.", "type.name=Dribble"),
-        _feature("carries_per_90", "carrying", "Carries", "All source-provided Carry events; no synthetic carry reconstruction.", "type.name=Carry"),
-        _feature("key_passes_per_90", "chance_creation", "Shot assists", "Pass events with pass.shot_assist=true; not assists or expected assists.", "pass.shot_assist"),
-        _feature("shots_per_90", "shooting", "Shots including blocks", "All Shot events, including blocked attempts; incompatible with Highlightly shot totals.", "type.name=Shot"),
-        _feature("pressures_per_90", "pressure", "Pressures", "All source-labelled Pressure events; no off-ball tracking inference.", "type.name=Pressure"),
-        _feature("interceptions_per_90", "defending", "Interceptions", "All source-labelled Interception events.", "type.name=Interception"),
+        _statsbomb_rate("dribbles_per_90", "take_ons", "Dribble attempts", "All source-labelled Dribble events; not carries.", "type.name=Dribble"),
+        _statsbomb_rate("carries_per_90", "carrying", "Carries", "All source-provided Carry events; no synthetic carry reconstruction.", "type.name=Carry"),
+        _statsbomb_rate("key_passes_per_90", "chance_creation", "Shot assists", "Pass events with pass.shot_assist=true; not assists or expected assists.", "pass.shot_assist"),
+        _statsbomb_rate("shots_per_90", "shooting", "Shots including blocks", "All Shot events, including blocked attempts; incompatible with Highlightly shot totals.", "type.name=Shot"),
+        _statsbomb_rate("pressures_per_90", "pressure", "Pressures", "All source-labelled Pressure events; no off-ball tracking inference.", "type.name=Pressure"),
+        _statsbomb_rate("interceptions_per_90", "defending", "Interceptions", "All source-labelled Interception events.", "type.name=Interception"),
     ],
 }
 

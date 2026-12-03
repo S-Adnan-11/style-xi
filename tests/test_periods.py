@@ -24,6 +24,16 @@ def period(pid=1001, vector=(0, 0, 0, 0), **kwargs):
 
 
 class PeriodTests(unittest.TestCase):
+    def test_feature_contracts_keep_recorded_and_elapsed_exposure_distinct(self):
+        recent = registry()
+        events = registry("statsbomb-events-v1")
+        self.assertTrue(all(s["denominator"] == "recorded_minutes" for s in recent))
+        rates = [s for s in events if s["key"].endswith("_per_90")]
+        self.assertEqual(len(rates), 7)
+        self.assertTrue(all(s["denominator"] == "elapsed_minutes" for s in rates))
+        self.assertTrue(all(s["unit"] == "actions_per_90_elapsed_minutes" for s in rates))
+        self.assertEqual(next(s for s in events if s["key"] == "forward_pass_share")["unit"], "fraction")
+
     def test_identity_keeps_period_spell_stage_and_team_separate(self):
         original = period()
         relabelled = period(player_name="Changed display label")
