@@ -1,5 +1,7 @@
 from copy import deepcopy
 import json
+import math
+import re
 import unittest
 
 from style_xi.storage import DataError, digest
@@ -125,6 +127,58 @@ class WorkspaceTests(unittest.TestCase):
         live = ws.export_report(value, periods=[period()])
         self.assertIn("900 recorded minutes; 10 appearances", live)
         self.assertNotIn("Distance:", live)
+
+    def test_report_recomputes_full_precision_contributions_and_keeps_context_separate(self):
+        from style_xi.model import train_model
+        from test_periods import period as model_period
+        rows = [model_period(pid, vector) for pid, vector in
+                zip((1001, 1002, 1003), ((0, 0, 0, 0), (1, 2, 0, 0), (2, 4, 0, 0)))]
+        rows[1]["context"] = {"source_counts": {"passesSuccessful": 93, "passesTotal": 100},
+                              "metrics": {"passes_success_pct": {
+                                  "value": 93, "reason": None, "unit": "percent",
+                                  "coverage": {"inputs_complete": True, "observed_appearances": 3,
+                                               "observed_minutes": 270}}}}
+        model = train_model(rows, training_ids=[p["period_id"] for p in rows])
+        value = ws.add_entry(ws.new_workspace(), "Shortlist",
+                             ws.make_entry(rows[1], "fictional", model["model_id"], "![image](https://bad.test)"))
+        report = ws.export_report(value, periods=rows, model=model,
+                                  context={"reference_period_id": rows[0]["period_id"]})
+        squared = float(re.search(r"Distance squared: ([0-9.e+-]+)", report).group(1))
+        self.assertAlmostEqual(squared, 1.5)
+        self.assertAlmostEqual(float(re.search(r"Distance: ([0-9.e+-]+)", report).group(1)), math.sqrt(1.5))
+        table = report.split("| Feature | Raw difference | Training scale | Weight | Squared contribution |\n", 1)[1]
+        table = table.split("\n\n", 1)[0]
+        contributions = [float(line.split("|")[-2].strip()) for line in table.splitlines()[1:] if line.startswith("|")]
+        self.assertAlmostEqual(math.fsum(contributions), squared)
+        self.assertIn(model["model_id"], report)
+        self.assertIn("actions\\_per\\_90\\_recorded\\_minutes", report)
+        self.assertIn("Context outside style distance", report)
+        self.assertIn("| 93 | 100 |", report)
+        self.assertNotIn("![image](", report)
+
+    def test_report_missing_reference_incompatible_model_and_same_person_never_emit_stale_distance(self):
+        from style_xi.model import train_model
+        from test_periods import period as model_period
+        rows = [model_period(pid, vector) for pid, vector in
+                zip((1001, 1002, 1003), ((0, 0, 0, 0), (1, 2, 0, 0), (2, 4, 0, 0)))]
+        model = train_model(rows, training_ids=[p["period_id"] for p in rows])
+        original = ws.add_entry(ws.new_workspace(), "Shortlist", ws.make_entry(rows[1], "fictional", "old-model", "Keep note"))
+        report = ws.export_report(original, periods=rows, model=model)
+        self.assertIn("reference period is unavailable", report)
+        self.assertNotIn("Distance squared:", report)
+        self.assertIn("> Keep note", report)
+        incompatible = model_period(1004, (1, 2, 0, 0), identity={"season": 2026})
+        value = ws.add_entry(ws.new_workspace(), "Shortlist", ws.make_entry(incompatible, "fictional", "old-model"))
+        report = ws.export_report(value, periods=rows + [incompatible], model=model,
+                                  context={"reference_period_id": rows[0]["period_id"]})
+        self.assertIn("incompatible\\_model\\_scope", report)
+        self.assertNotIn("Distance squared:", report)
+        report = ws.export_report(original, periods=rows, model=model,
+                                  context={"reference_period_id": rows[1]["period_id"]})
+        self.assertIn("this is the current reference period", report)
+        self.assertNotIn("Distance squared:", report)
+        with self.assertRaisesRegex(DataError, "model_context_mismatch"):
+            ws.export_report(original, periods=rows, model=model, context={"model_id": "old-model"})
 
 
 if __name__ == "__main__":

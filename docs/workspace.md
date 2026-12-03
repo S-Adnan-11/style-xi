@@ -37,8 +37,16 @@ identities, non-finite numbers and unsafe Unicode controls. Notes support line
 breaks and tabs. List names ignore case and Unicode composition for duplicates.
 
 `export_report` produces escaped Markdown containing saved identities, notes,
-dataset/model context and coverage limits. Current exposure is included only
-when the caller supplies the exact current period. The export recalculates no
-distances and embeds no remote image, raw cache, credentials or filesystem path.
+dataset/model context and coverage limits. Supply `periods`, a validated frozen
+`model`, and `context={"reference_period_id": reference_id}` to include current
+feature values, units, distance, training scales/weights and each squared
+contribution. It uses the same pure explanation service as the app. Contributions
+sum to distance squared. Profiles with another contract, unavailable inputs or
+the same person retain their notes with an unavailable distance.
+
+Supported contextual metrics remain outside style distance. Their input exposure
+and completeness are shown; exact success/attempt counts are included when the
+profile supplies them. A missing denominator is unavailable, never guessed.
+The export embeds no remote image, raw cache, credentials or filesystem path.
 The app must render notes as text and keep mutable workspaces outside shared
 caches.

@@ -4,6 +4,7 @@ from copy import deepcopy
 from datetime import date
 from html import escape
 import json
+import math
 import re
 import unicodedata
 
@@ -253,7 +254,85 @@ def markdown_text(value):
     return re.sub(r"([\\`*_{}\[\]()#+.!|>~-])", r"\\\1", value)
 
 
-def export_report(workspace, *, periods=None, context=None):
+def _report_evidence(model, reference, candidate):
+    from .model import eligibility, explain_pair
+
+    lines = ["Activity values are current observations; output and efficiency remain outside style distance.", "",
+             "| Feature | Unit | Reference | Candidate |", "| --- | --- | ---: | ---: |"]
+    for spec in model["feature_specs"]:
+        key = spec["key"]
+        values = [period["features"].get(key) if period is not None else None
+                  for period in (reference, candidate)]
+        shown = [str(value) if type(value) in (int, float) and math.isfinite(value)
+                 else "Unavailable" for value in values]
+        lines.append(f"| {markdown_text(spec['label'])} | {markdown_text(spec['unit'])} | {' | '.join(shown)} |")
+    lines.append("")
+    if reference is None:
+        reasons = ["reference period is unavailable in the current dataset"]
+    elif reference["period_id"] == candidate["period_id"]:
+        reasons = ["this is the current reference period"]
+    elif (reference["person_id"] == candidate["person_id"]
+          or (reference["identity"]["provider"], reference["identity"]["player_id"])
+          == (candidate["identity"]["provider"], candidate["identity"]["player_id"])):
+        reasons = ["the same person is excluded from replacement search"]
+    else:
+        reasons = [*eligibility(model, reference), *eligibility(model, candidate)]
+    if reasons:
+        lines.extend(["Distance unavailable: " + "; ".join(markdown_text(reason) for reason in reasons) + ".", ""])
+        return lines
+    pair = explain_pair(model, reference, candidate)
+    lines.extend([f"Distance: {pair['distance']}", "", f"Distance squared: {pair['distance_squared']}", "",
+                  "Differences are candidate minus reference. Weighted squared contributions sum "
+                  "to distance squared in the full model space.", "",
+                  "| Feature | Raw difference | Training scale | Weight | Squared contribution |",
+                  "| --- | ---: | ---: | ---: | ---: |"])
+    for feature in pair["features"]:
+        lines.append(f"| {markdown_text(feature['label'])} | {feature['raw_delta']} | {feature['scale']} | "
+                     f"{feature['weight']} | {feature['squared_distance_contribution']} |")
+    lines.extend(["", f"Contribution total: {pair['distance_squared']}", ""])
+    return lines
+
+
+def _report_context(candidate):
+    from .profiles import metric_contract
+
+    metrics = candidate.get("context", {}).get("metrics", {})
+    if not isinstance(metrics, dict) or not metrics:
+        return []
+    contract = metric_contract()
+    counts = candidate.get("context", {}).get("source_counts", {})
+    counts = counts if isinstance(counts, dict) else {}
+    lines = ["Context outside style distance", "",
+             "| Metric | Value | Unit | Complete inputs | Observed appearances | Input exposure (minutes) | Successes | Attempts |",
+             "| --- | ---: | --- | --- | ---: | ---: | ---: | ---: |"]
+    for key, metric in sorted(metrics.items())[:32]:
+        if key not in contract or not isinstance(metric, dict):
+            continue
+        coverage = metric.get("coverage", {})
+        if not isinstance(coverage, dict):
+            continue
+        value = metric.get("value")
+        complete = coverage.get("inputs_complete") is True and not metric.get("reason")
+        value = str(value) if complete and type(value) in (int, float) and math.isfinite(value) else "Unavailable"
+        observed = coverage.get("observed_appearances")
+        minutes = coverage.get("observed_minutes")
+        observed = str(observed) if type(observed) is int and observed >= 0 else "Unavailable"
+        minutes = str(minutes) if type(minutes) in (int, float) and math.isfinite(minutes) else "Unavailable"
+        spec = contract[key]
+        ratio = spec["kind"] == "success_pct"
+        successes = counts.get(spec["success_field"]) if ratio and complete else None
+        attempts = counts.get(spec["attempt_field"]) if ratio and complete else None
+        successes = str(successes) if type(successes) is int and successes >= 0 else "Unavailable"
+        attempts = str(attempts) if type(attempts) is int and attempts >= 0 else "Unavailable"
+        lines.append(f"| {markdown_text(key)} | {value} | {markdown_text(spec['unit'])} | "
+                     f"{'Yes' if complete else 'No'} | {observed} | {minutes} | {successes} | {attempts} |")
+    lines.extend(["", "Input exposure describes completeness. It is not the attempt denominator "
+                  "of a success percentage. Successes and attempts are unavailable when the exact "
+                  "source counts are not included; missing inputs never become zero.", ""])
+    return lines
+
+
+def export_report(workspace, *, periods=None, context=None, model=None):
     workspace = validate_workspace(workspace)
     context = {} if context is None else context
     if (not isinstance(context, dict) or set(context) - {
@@ -269,14 +348,32 @@ def export_report(workspace, *, periods=None, context=None):
         else:
             _text(value, 2000, empty=True)
     index = {} if periods is None else {period["period_id"]: period for period in periods}
+    if model is not None:
+        from .model import validate_model
+        from .periods import index_periods
+        validate_model(model)
+        index = index_periods([] if periods is None else periods)
+        if (context.get("model_id", model["model_id"]) != model["model_id"]
+                or context.get("feature_contract", model["feature_contract"]) != model["feature_contract"]):
+            raise DataError("workspace_report_model_context_mismatch")
+        context = {**context, "model_id": model["model_id"], "feature_contract": model["feature_contract"]}
+    reference = index.get(context.get("reference_period_id"))
     lines = ["# Style-XⅠ scouting notes", "", "Statistical style similarity is not player ability, "
              "transfer value, guaranteed tactical fit or recruitment success. Review video and context.", ""]
     for key, label in (("dataset_label", "Dataset"), ("model_id", "Current model"),
                        ("feature_contract", "Feature contract"), ("source_credit", "Source credit")):
         if context.get(key):
             lines.extend([f"{label}: {markdown_text(context[key])}", ""])
-    lines.extend(["Distances are recalculated in the app using a compatible active model. "
+    lines.extend(["Distances are recalculated using the supplied compatible active model. "
                   "Saved notes retain their original player-period identity.", ""])
+    if reference is not None:
+        lines.extend(["## Current reference", "", markdown_text(reference["player_name"]), "",
+                      f"{markdown_text(reference['team_name'])} · {markdown_text(reference['season_label'])}", "",
+                      f"Period: {reference['period_start']} to {reference['period_end']}; "
+                      f"stage: {reference['identity']['stage']}; spell: {markdown_text(reference['spell_id'])}.", "",
+                      f"Source: {markdown_text(reference['identity']['provider'])}; "
+                      f"competition ID: {reference['identity']['competition_id']}; "
+                      f"provider season ID: {reference['identity']['season']}.", ""])
     for shortlist in workspace["lists"]:
         lines.extend([f"## {markdown_text(shortlist['name'])}", ""])
         if not shortlist["entries"]:
@@ -286,6 +383,9 @@ def export_report(workspace, *, periods=None, context=None):
                           f"{markdown_text(entry['team_name'])} · {markdown_text(entry['season_label'])}", "",
                           f"Period: {entry['period_start']} to {entry['period_end']}; "
                           f"stage: {entry['identity']['stage']}; spell: {markdown_text(entry['spell_id'])}.", "",
+                          f"Source: {markdown_text(entry['identity']['provider'])}; "
+                          f"competition ID: {entry['identity']['competition_id']}; "
+                          f"provider season ID: {entry['identity']['season']}.", "",
                           f"Saved dataset: {markdown_text(entry['dataset_id'])}; "
                           f"saved model: {markdown_text(entry['model_id'])}.", ""])
             current = index.get(entry["period_id"])
@@ -296,6 +396,11 @@ def export_report(workspace, *, periods=None, context=None):
                 if type(minutes) in (int, float) and type(appearances) is int:
                     lines.extend([f"Exposure: {markdown_text(minutes)} recorded minutes; "
                                   f"{appearances} appearances.", ""])
+                if model is not None:
+                    lines.extend(_report_evidence(model, reference, current))
+                else:
+                    lines.extend(["Distance unavailable: no active model was supplied for this report.", ""])
+                lines.extend(_report_context(current))
             lines.extend(["> " + markdown_text(line) for line in entry["note"].splitlines()]
                          if entry["note"] else ["No note saved."])
             lines.append("")
