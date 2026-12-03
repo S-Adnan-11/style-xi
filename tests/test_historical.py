@@ -10,6 +10,7 @@ from style_xi.storage import DataError
 
 def fixture():
     match = {"match_id": 100, "match_date": "2015-09-10",
+             "competition_stage": {"id": 1, "name": "Regular Season"},
              "home_team": {"home_team_id": 10}, "away_team": {"away_team_id": 20},
              "competition": {"competition_id": 7, "competition_name": "Invented League"},
              "season": {"season_id": 27, "season_name": "2015/2016"}}
@@ -150,6 +151,14 @@ class HistoricalTests(unittest.TestCase):
         e[-1]["period"] = 3
         with self.assertRaisesRegex(DataError, "extra_time"):
             statsbomb_match(m, e, l)
+
+    def test_playoff_or_unknown_stage_is_not_regular(self):
+        for value in ({"id": 28, "name": "Play-offs"}, {"id": 999, "name": "Unknown"},
+                      {"id": True, "name": "Regular Season"}):
+            m, e, l = fixture()
+            m["competition_stage"] = value
+            with self.assertRaisesRegex(DataError, "stage"):
+                statsbomb_match(m, e, l)
 
     def test_invalid_nested_object_has_bounded_error(self):
         m, e, l = fixture()
@@ -329,6 +338,35 @@ class HistoricalTests(unittest.TestCase):
         with self.assertRaisesRegex(DataError, "boolean"):
             import_statsbomb([m], {100: e}, {100: l}, snapshot_id="snapshot:invented", season_label="2015/16",
                              period_start="2015-07-01", period_end="2016-06-30", allow_mixed_outfield="yes")
+
+    def test_unrostered_actor_evidence_cannot_be_hidden_by_match_rejection(self):
+        m, e, l = fixture()
+        other = deepcopy(m)
+        other.update(match_id=101, match_date="2015-09-20")
+        changed = deepcopy(l)
+        changed[0]["lineup"] = changed[0]["lineup"][1:]
+        result = import_statsbomb([m, other], {100: e, 101: e}, {100: l, 101: changed},
+                                  snapshot_id="snapshot:invented", season_label="2015/16",
+                                  period_start="2015-07-01", period_end="2016-06-30", allow_mixed_outfield=True)
+        row = result["periods"][0]
+        self.assertEqual(row["appearances"], 1)
+        self.assertIsNone(row["position"])
+        self.assertTrue(row["context"]["source_position_evidence"]["unknown"])
+
+    def test_exclusion_counts_remain_in_full_source_season_identity(self):
+        m, e, l = fixture()
+        other = deepcopy(m)
+        other.update(match_id=101, match_date="2015-09-20")
+        other["season"]["season_id"] = 28
+        changed = deepcopy(l)
+        changed[0]["lineup"][0]["cards"] = [{"card_type": "Red Card", "time": "70:00", "period": 2}]
+        result = import_statsbomb([m, other], {100: e, 101: e}, {100: l, 101: changed},
+                                  snapshot_id="snapshot:invented", season_label="Invented two-season subset",
+                                  period_start="2015-07-01", period_end="2016-06-30")
+        row = next(r for r in result["periods"] if r["identity"]["player_id"] == 1000)
+        self.assertEqual(row["identity"]["season"], 27)
+        self.assertEqual(row["coverage"]["excluded_appearances"], 0)
+        self.assertEqual(result["exclusions"][0]["season"], 28)
 
 
 if __name__ == "__main__":
