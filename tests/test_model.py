@@ -146,6 +146,21 @@ class ModelNumericalTests(unittest.TestCase):
         with self.assertRaisesRegex(DataError, "repeat_person_match"):
             train_model(rows, training_ids=[p["period_id"] for p in rows])
 
+    def test_explicit_mixed_outfield_policy_does_not_widen_defaults(self):
+        mixed = deepcopy(self.rows)
+        for row in mixed:
+            row["position"] = "Outfield (mixed observations)"
+        ids = [row["period_id"] for row in mixed]
+        with self.assertRaisesRegex(DataError, "ineligible"):
+            train_model(mixed, training_ids=ids)
+        model = train_model(mixed, training_ids=ids,
+                            eligible_positions=["Outfield (mixed observations)"])
+        self.assertEqual(model["eligibility"]["positions"], ["Outfield (mixed observations)"])
+        self.assertEqual(len(retrieve(model, mixed, ids[0])["matches"]), 2)
+        self.assertEqual(self.model["eligibility"]["positions"], ["Defender", "Midfielder", "Forward"])
+        with self.assertRaisesRegex(DataError, "position_policy"):
+            train_model(mixed, training_ids=ids, eligible_positions=["Goalkeeper"])
+
 
 class ClusterTests(unittest.TestCase):
     def test_reproducible_groups_stability_and_independent_nearest_center(self):
