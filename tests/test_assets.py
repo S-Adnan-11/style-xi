@@ -97,6 +97,13 @@ class PortraitTests(unittest.TestCase):
         with self.assertRaises(DataError):
             assets.validate_raster(raster(4097, 1))
 
+    def test_jpeg_media_type_does_not_make_multiframe_mpo_safe(self):
+        buffer = io.BytesIO()
+        Image.new("RGB", (16, 16)).save(buffer, format="MPO", save_all=True,
+                                         append_images=[Image.new("RGB", (16, 16))])
+        with self.assertRaisesRegex(DataError, "unsupported_raster"):
+            assets.validate_raster(buffer.getvalue())
+
     def test_symlink_escape_is_rejected_if_platform_allows_links(self):
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as other:
             raw, value = raster(), entry()
@@ -125,6 +132,10 @@ class PortraitTests(unittest.TestCase):
                 assets._addresses("portraits.example.test")
         with self.assertRaises(DataError):
             assets._addresses("8.8.8.8")
+        answers = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 443))
+                   for address in ("8.8.8.8", "127.0.0.1")]
+        with patch("socket.getaddrinfo", return_value=answers), self.assertRaises(DataError):
+            assets._addresses("portraits.example.test")
 
     def test_download_size_type_and_redirect_boundaries(self):
         raw = raster()
@@ -136,6 +147,7 @@ class PortraitTests(unittest.TestCase):
                     FakeResponse(raw, headers={"Content-Type": "image/svg+xml"}),
                     FakeResponse(raw, headers={"Content-Type": "image/png", "Content-Length": str(assets.MAX_ASSET_BYTES + 1)}),
                     FakeResponse(raw, headers={"Content-Type": "image/jpeg"}),
+                    FakeResponse(b"x" * (assets.MAX_ASSET_BYTES + 1), headers={"Content-Type": "image/png"}),
                     FakeResponse(raw, status=302, headers={"Location": "https://127.0.0.1/a"}),
                     FakeResponse(raw, status=302, headers={"Location": "/again.png"}),
                     FakeResponse(raw, status=404)):
