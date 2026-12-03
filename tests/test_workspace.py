@@ -46,6 +46,15 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(len(value["lists"][0]["entries"]), 2)
         self.assertNotEqual(value["lists"][0]["entries"][0]["period_id"], other["period_id"])
 
+    def test_provider_season_id_is_not_guessed_as_calendar_year(self):
+        historical = period(identity={"provider": "statsbomb", "competition_id": 7,
+                            "season": 27, "stage": "regular", "team_id": 131, "player_id": 3672},
+                            person_id="statsbomb:3672", season_label="2015/16",
+                            period_start="2015-08-01", period_end="2016-05-31")
+        value = ws.add_entry(ws.new_workspace(), "Shortlist", ws.make_entry(historical, "history", "model-1"))
+        self.assertEqual(ws.parse_workspace(ws.export_workspace(value)), value)
+        self.assertEqual(value["lists"][0]["entries"][0]["identity"]["season"], 27)
+
     def test_remove_clear_and_stale_undo(self):
         original = populated()
         removed, token = ws.remove_entry(original, "Shortlist", period()["period_id"])

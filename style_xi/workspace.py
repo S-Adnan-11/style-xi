@@ -43,7 +43,7 @@ def _identity(value):
         raise DataError("workspace_invalid_identity")
     _text(value["provider"], 80)
     if (not all(positive_id(value[key]) for key in ("competition_id", "team_id", "player_id"))
-            or type(value["season"]) is not int or not 1800 <= value["season"] <= 2200
+            or type(value["season"]) is not int or not 0 <= value["season"] <= 2**31 - 1
             or value["stage"] not in ("regular", "playoff")):
         raise DataError("workspace_invalid_identity")
 
@@ -59,7 +59,8 @@ def _entry(entry):
     _text(entry["note"], MAX_NOTE, multiline=True, empty=True)
     try:
         start, end = (date.fromisoformat(entry[key]) for key in ("period_start", "period_end"))
-        if start > end:
+        if (start > end or start.isoformat() != entry["period_start"]
+                or end.isoformat() != entry["period_end"]):
             raise ValueError()
     except (ValueError, TypeError):
         raise DataError("workspace_invalid_period") from None
