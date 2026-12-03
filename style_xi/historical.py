@@ -187,7 +187,7 @@ def statsbomb_position_evidence(lineups, events):
             if not _id(tid) or not _id(pid):
                 _fail("invalid_position_actor_identity")
             actors.add((tid, pid))
-    evidence, seen = {}, set()
+    evidence, seen, roster_pairs = {}, set(), set()
     for team in lineups:
         team = _object(team)
         tid = team.get("team_id")
@@ -199,6 +199,7 @@ def statsbomb_position_evidence(lineups, events):
             if not _id(pid) or pid in seen:
                 _fail("conflicting_position_evidence_person")
             seen.add(pid)
+            roster_pairs.add((tid, pid))
             intervals = player.get("positions")
             record = {"positions": [], "unknown": False}
             if not isinstance(intervals, list):
@@ -221,6 +222,11 @@ def statsbomb_position_evidence(lineups, events):
                                        for pid, name in sorted(positions, key=lambda x: (str(x[0]), x[1]))]
             if record["positions"] or record["unknown"]:
                 evidence[(tid, pid)] = record
+    for tid, pid in actors - roster_pairs:
+        evidence.setdefault((tid, pid), {"positions": [], "unknown": False})["unknown"] = True
+        for known_team, known_person in roster_pairs:
+            if known_person == pid:
+                evidence.setdefault((known_team, pid), {"positions": [], "unknown": False})["unknown"] = True
     return evidence
 
 
@@ -337,6 +343,9 @@ def statsbomb_match(match, events, lineups):
     """
     if not isinstance(match, dict) or not _id(match.get("match_id")):
         _fail("invalid_match_identity")
+    stage = _object(match.get("competition_stage"))
+    if type(stage.get("id")) is not int or stage["id"] != 1 or stage.get("name") != "Regular Season":
+        _fail("unsupported_statsbomb_stage")
     team_list = [_object(match.get(side + "_team")).get(side + "_team_id") for side in ("home", "away")]
     if not all(_id(x) for x in team_list) or team_list[0] == team_list[1]:
         _fail("invalid_match_teams")
@@ -430,7 +439,8 @@ def _build_periods(groups, exclusions, *, snapshot_id, season_label, period_star
                    position_evidence=None, allow_mixed_outfield=False):
     from .periods import make_period
 
-    excluded = Counter((x.get("team_id"), x.get("player_id")) for x in exclusions)
+    excluded = Counter(tuple(x.get(k) for k in ("competition_id", "season", "team_id", "player_id"))
+                       for x in exclusions)
     periods = []
     for key, rows in sorted(groups.items()):
         competition, season, tid, pid = key
@@ -474,7 +484,7 @@ def _build_periods(groups, exclusions, *, snapshot_id, season_label, period_star
             minutes=minutes, appearances=len(rows), feature_contract=contract, features=features,
             source_matches=sorted(row["match_id"] for row in rows), source_snapshot_ids=[snapshot_id],
             coverage={"scope": "acquired_accepted_match_subset", "accepted_appearances": len(rows),
-                      "excluded_appearances": excluded[(tid, pid)], "full_season": False},
+                      "excluded_appearances": excluded[key], "full_season": False},
             context={"counts": dict(counts), "exposure_recipe": exposure_recipe,
                      "source_player_labels": sorted(names), "source_team_labels": sorted(clubs),
                      "observed_positions": sorted({p for r in rows for p in r["observed_positions"]}),
@@ -543,9 +553,11 @@ def import_statsbomb(matches, match_events, lineups, *, snapshot_id, season_labe
                                       for identifier, name in sorted(existing, key=lambda x: (str(x[0]), x[1]))]
             result = statsbomb_match(match, match_events[mid], lineups[mid])
         except DataError as error:
-            exclusions.append({"match_id": mid, "reason": str(error), "scope": "whole_match"})
+            exclusions.append({"match_id": mid, "competition_id": competition, "season": season,
+                               "reason": str(error), "scope": "whole_match"})
             continue
-        exclusions.extend(result["exclusions"])
+        exclusions.extend({**record, "competition_id": competition, "season": season}
+                          for record in result["exclusions"])
         accepted_matches.append(mid)
         for row in result["appearances"]:
             row["match_id"] = mid
@@ -744,9 +756,11 @@ def import_wyscout(matches, match_events, players, teams, *, snapshot_id, season
         try:
             result = wyscout_match(match, match_events[mid], player_index, team_index)
         except DataError as error:
-            exclusions.append({"match_id": mid, "reason": str(error), "scope": "whole_match"})
+            exclusions.append({"match_id": mid, "competition_id": competition, "season": season,
+                               "reason": str(error), "scope": "whole_match"})
             continue
-        exclusions.extend(result["exclusions"])
+        exclusions.extend({**record, "competition_id": competition, "season": season}
+                          for record in result["exclusions"])
         accepted.append(mid)
         for row in result["appearances"]:
             row["match_id"] = mid
