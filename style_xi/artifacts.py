@@ -163,6 +163,7 @@ def publish_candidate(bundle, destination, *, asset_source=None):
     if asset_source is not None and bundle["assets"]:
         from .assets import load_portrait, store_portrait
         source = _plain_path(asset_source)
+        (destination / "assets").mkdir()
         for asset in bundle["assets"]:
             raw_asset = load_portrait(source, asset, asset["person_id"])
             if raw_asset is not None:

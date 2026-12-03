@@ -2,10 +2,12 @@
 
 from copy import deepcopy
 import hashlib
+import io
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from PIL import Image
 
 from examples.train_style_demo import build_demo
 from style_xi.artifacts import (ArtifactStore, bounded_json, publish_candidate,
@@ -107,6 +109,33 @@ class ArtifactTests(unittest.TestCase):
         training["features"]["passes_per_90"] += 1
         with self.assertRaisesRegex(DataError, "training_population_mismatch"):
             validate_bundle(altered)
+
+    def test_portrait_publication_and_restore_create_contained_asset_roots(self):
+        from style_xi.assets import load_portrait, store_portrait
+        buffer = io.BytesIO()
+        Image.new("RGB", (48, 64), "#25354a").save(buffer, format="PNG")
+        raw = buffer.getvalue()
+        sha = hashlib.sha256(raw).hexdigest()
+        asset = {"asset_id": "fictional-portrait", "person_id": self.bundle["periods"][0]["person_id"],
+                 "source_url": "https://portraits.example.test/photo.png",
+                 "source_page": "https://portraits.example.test/source", "creator": "Invented photographer",
+                 "licence": "CC BY 4.0", "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+                 "attribution": "Invented photographer / CC BY 4.0", "retrieved_at": "2026-12-03T12:00:00Z",
+                 "sha256": sha, "file_name": sha + ".raster", "width": 48, "height": 64, "format": "PNG",
+                 "status": "approved", "export_allowed": True, "portrait_date": None}
+        source = self.root / "portrait-source"
+        source.mkdir()
+        store_portrait(source, asset, raw)
+        packet = deepcopy(self.bundle)
+        packet["assets"] = [asset]
+        receipt = publish_candidate(packet, self.root / "with-portrait", asset_source=source)
+        self.assertTrue((self.root / "with-portrait/READY.json").is_file())
+        self.assertEqual(load_portrait(self.root / "with-portrait/assets", asset, asset["person_id"]), raw)
+        self.trust["artifacts"]["first"].update({k: receipt[k] for k in ("sha256", "model_sha256", "periods_sha256")})
+        self.trust["artifacts"]["first"]["directory"] = "with-portrait"
+        self.store = self.write_trust()
+        self.store.restore("first", self.root / "restored-portrait")
+        self.assertEqual(load_portrait(self.root / "restored-portrait/assets", asset, asset["person_id"]), raw)
 
     def test_tampering_incomplete_candidates_and_no_overwrite(self):
         self.store.activate("first")
