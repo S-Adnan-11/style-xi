@@ -12,6 +12,12 @@ The portrait manifest is a JSON object with `schema_version: 1`,
 - a timezone-aware `retrieved_at`, optional `portrait_date`, and `export_allowed`;
 - `sha256`, `file_name`, `width`, `height`, `format` and `status`.
 
+An optional `display_crop` contains normalized `x`, `y`, `width` and `height` for
+a presentation viewport. Values are finite, the rectangle stays inside the raster,
+and width/height must each be at least 0.1. This lets the interface focus on a
+recognizable portrait without rewriting approved image bytes or changing their
+digest. Preserve the source credit and disclose a display crop when used.
+
 `status` is `approved` or `revoked`. The filename is the SHA-256 digest followed
 by `.raster`. Supported formats are PNG, JPEG and WebP. The manifest's approval
 label is descriptive: the operator must separately trust its expected digest.
@@ -31,7 +37,9 @@ normal TLS certificate/SNI verification, preventing a second DNS lookup from
 redirecting the socket. Redirects are checked individually and limited to two.
 There are no automatic retries, cookies, proxies or app-runtime requests.
 
-Downloads are limited to 2 MiB with socket and overall read deadlines. A decoded
+Downloads are limited to 2 MiB. A shared absolute deadline bounds TLS, header and
+body reads across redirects; each underlying read receives only the remaining
+budget, so a peer cannot restart the timeout by dripping bytes. A decoded
 single-frame raster must fit 4 million pixels and 4,096 pixels on either side.
 SVG, HTML, animation, malformed images and content-type mismatches are rejected.
 `validate_raster(bytes)` reports the actual format and dimensions; the manifest

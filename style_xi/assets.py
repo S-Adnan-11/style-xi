@@ -6,6 +6,7 @@ import hashlib
 import http.client
 import io
 import ipaddress
+import math
 import os
 from pathlib import Path
 import re
@@ -62,7 +63,8 @@ def _https(url):
 
 def validate_entry(entry):
     """Validate provenance shape. This alone is not an approval decision."""
-    if not isinstance(entry, dict) or set(entry) != ENTRY_KEYS:
+    if (not isinstance(entry, dict)
+            or set(entry) not in (ENTRY_KEYS, ENTRY_KEYS | {"display_crop"})):
         raise DataError("portrait_invalid_entry_schema")
     for key in ("asset_id", "person_id"):
         if not isinstance(entry[key], str) or not _SAFE_ID.fullmatch(entry[key]):
@@ -91,6 +93,15 @@ def validate_entry(entry):
             or entry["status"] not in ("approved", "revoked")
             or type(entry["export_allowed"]) is not bool):
         raise DataError("portrait_invalid_raster_metadata")
+    if "display_crop" in entry:
+        crop = entry["display_crop"]
+        if (not isinstance(crop, dict) or set(crop) != {"x", "y", "width", "height"}
+                or any(type(value) not in (int, float) or not math.isfinite(value)
+                       for value in crop.values())
+                or not 0 <= crop["x"] <= 1 or not 0 <= crop["y"] <= 1
+                or not .1 <= crop["width"] <= 1 or not .1 <= crop["height"] <= 1
+                or crop["x"] + crop["width"] > 1 or crop["y"] + crop["height"] > 1):
+            raise DataError("portrait_invalid_display_crop")
     return deepcopy(entry)
 
 
@@ -175,16 +186,66 @@ def _addresses(host):
         raise DataError("portrait_dns_unavailable") from None
 
 
+def _remaining_timeout(deadline):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise DataError("portrait_download_timeout")
+    return min(TIMEOUT, remaining)
+
+
+class _DeadlineReader(io.RawIOBase):
+    """Apply the absolute budget to every socket read, including header lines."""
+
+    def __init__(self, stream, sock, deadline):
+        self.stream, self.sock, self.deadline = stream, sock, deadline
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        self.sock.settimeout(_remaining_timeout(self.deadline))
+        return self.stream.readinto(buffer)
+
+    def close(self):
+        try:
+            self.stream.close()
+        finally:
+            super().close()
+
+
+class _DeadlineSocket:
+    def __init__(self, sock, deadline):
+        self.sock, self.deadline = sock, deadline
+
+    def __getattr__(self, name):
+        return getattr(self.sock, name)
+
+    def makefile(self, mode):
+        if mode != "rb":
+            raise DataError("portrait_invalid_transport_mode")
+        # SocketIO retains its reference even when HTTP closes the connection
+        # after response headers. Closing the reader releases that reference.
+        stream = self.sock.makefile(mode, buffering=0)
+        return io.BufferedReader(_DeadlineReader(stream, self.sock, self.deadline))
+
+    def sendall(self, data):
+        self.sock.settimeout(_remaining_timeout(self.deadline))
+        return self.sock.sendall(data)
+
+
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):
-    def __init__(self, host, address, timeout):
+    def __init__(self, host, address, timeout, deadline=None):
         super().__init__(host, timeout=timeout, context=ssl.create_default_context())
         self.address = address
+        self.deadline = time.monotonic() + timeout if deadline is None else deadline
 
     def connect(self):
         # Connect to the checked address, retaining TLS certificate and SNI checks.
         sock = socket.create_connection((self.address, 443), self.timeout)
         try:
-            self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+            sock.settimeout(_remaining_timeout(self.deadline))
+            secure = self._context.wrap_socket(sock, server_hostname=self.host)
+            self.sock = _DeadlineSocket(secure, self.deadline)
         except BaseException:
             sock.close()
             raise
@@ -205,7 +266,7 @@ def download_portrait(url, allowed_hosts):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise DataError("portrait_download_timeout")
-        connection = _PinnedHTTPSConnection(host, address, min(TIMEOUT, remaining))
+        connection = _PinnedHTTPSConnection(host, address, min(TIMEOUT, remaining), deadline)
         try:
             connection.request("GET", parsed.path or "/", headers={
                 "Accept": "image/png,image/jpeg,image/webp", "User-Agent": "Style-XI/1.0 portrait-cache"})
