@@ -4,7 +4,8 @@ from copy import deepcopy
 import unittest
 
 from style_xi.features import profile_period, registry
-from style_xi.periods import available_seasons, index_periods, make_period, search_periods, validate_period
+from style_xi.periods import (available_seasons, index_periods, make_period, normalized_search,
+                              search_periods, validate_period)
 from style_xi.storage import DataError
 
 
@@ -52,6 +53,26 @@ class PeriodTests(unittest.TestCase):
         seasons = available_seasons([first, second], 2026)
         self.assertEqual([s["season_label"] for s in seasons], ["2025/26", "2026/27"])
         self.assertEqual(search_periods([first, second], seasons=[2026]), [second])
+
+    def test_non_decomposing_latin_search_aliases_casefold(self):
+        for label, alias in (("Ødegaard", "odegaard"), ("ŁUKASZ", "lukasz"),
+                             ("Ægir", "aegir"), ("ŒLUND", "oelund"),
+                             ("ĐORĐE", "dorde"), ("Þór", "thor"), ("ÐÁÐI", "dadi")):
+            with self.subTest(label=label):
+                self.assertEqual(normalized_search(label), alias)
+        self.assertEqual(normalized_search("  東京  Øster "), "東京 oster")
+
+    def test_search_aliases_preserve_display_labels_and_distinct_identities(self):
+        first = period(player_name="Invented Øster", team_name="Ægir Œrn")
+        second = period(1002, player_name="Invented Oster", team_name="Ægir Œrn")
+        rows = [first, second]
+        before = deepcopy(rows)
+        found = search_periods(rows, "oster aegir oern")
+        self.assertEqual({p["period_id"] for p in found}, {first["period_id"], second["period_id"]})
+        self.assertEqual(rows, before)
+        self.assertEqual(first["player_name"], "Invented Øster")
+        self.assertEqual(first["team_name"], "Ægir Œrn")
+        self.assertNotEqual(first["identity"], second["identity"])
 
     def test_missing_and_genuine_zero_are_distinct(self):
         missing = period(features={"passes_per_90": None})

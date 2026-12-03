@@ -139,8 +139,11 @@ def normalized_search(value):
     """Normalize accents without changing the displayed name or identity."""
     if not isinstance(value, str) or len(value) > 500:
         raise DataError("search_requires_bounded_text")
-    return " ".join("".join(c for c in unicodedata.normalize("NFKD", value)
-                            if not unicodedata.combining(c)).casefold().split())
+    # These Latin letters do not decompose under NFKD. Aliases affect lookup only.
+    aliases = str.maketrans({"ø": "o", "ł": "l", "æ": "ae", "œ": "oe",
+                             "đ": "d", "ð": "d", "þ": "th"})
+    folded = unicodedata.normalize("NFKD", value).casefold().translate(aliases)
+    return " ".join("".join(c for c in folded if not unicodedata.combining(c)).split())
 
 
 def search_periods(periods, query="", *, seasons=None, competitions=None, positions=None):
