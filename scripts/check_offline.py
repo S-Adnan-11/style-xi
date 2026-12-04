@@ -35,7 +35,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="style-xi-offline-") as temp:
         log = Path(temp) / "network.log"
         env = {k: v for k, v in os.environ.items()
-               if not k.upper().startswith(("HIGHLIGHTLY", "RAPIDAPI", "PYTHON", "PIP_", "UV_"))
+               if not k.upper().startswith(("HIGHLIGHTLY", "RAPIDAPI", "PYTHON", "PIP_", "UV_", "STYLE_XI_TRUST"))
                and k.upper() not in ("VIRTUAL_ENV", "GH_TOKEN", "GITHUB_TOKEN")}
         env.update(PYTHONPATH=os.pathsep.join((str(ROOT / "scripts/offline_guard"), str(ROOT))),
                    PYTHONNOUSERSITE="1", PYTHONUTF8="1", STYLE_XI_NETWORK_LOG=str(log),
@@ -81,6 +81,7 @@ for attempt in (
 
         # Exercise AppTest and real server startup before any example writes files.
         run("-m", "unittest", "discover", "-s", "tests", "-p", "test_ui.py", "-v")
+        run("-m", "unittest", "discover", "-s", "tests", "-p", "test_scout_ui.py", "-v")
         run("-m", "unittest", "discover", "-s", "tests", "-p", "test_scouting_data_ui.py", "-v")
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))

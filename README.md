@@ -1,12 +1,14 @@
 # Style-XⅠ
 
-Football player analysis, starting with dependable match data preparation.
-The Python package imports cached Highlightly responses, validates player-match
-records and produces explainable sample profiles with counts, actions per 90,
-supported success percentages and explicit field and match coverage.
-A fictional nearest-neighbour prototype compares activity patterns and explains each
-distance. A local Streamlit interface presents this fictional comparison.
-Real-player similarity and integration remain blocked; clustering remains future work.
+Explainable football statistical-style scouting. Choose a player at a particular
+club and period, find the closest measured activity patterns, explore learned
+K-Means groups, compare candidates and keep portable scouting notes. Lower distance
+means closer measured activity; it does not measure ability or recruitment success.
+
+The local app starts with pre-trained fictional data. Operator-registered derived
+model packs use a separate digest and capability boundary. No real source data,
+models, portraits or credentials are distributed in this repository. The original
+v1/v2 comparison methods and data-preparation CLI remain available.
 
 ## Setup
 
@@ -42,66 +44,58 @@ identify the Windows and Linux wheels. The Linux wheels require glibc 2.28 or
 newer. CI checks Windows Server 2025 and Ubuntu 24.04 with standard CPython 3.15.1
 x64. Other Python versions, operating systems and architectures are untested.
 
-## Local fictional interface
+## Local scouting app
 
-From the repository root, start the app:
+From the repository root:
 
 ```powershell
 .\.venv\Scripts\python.exe -m streamlit run app.py --server.address 127.0.0.1 --server.port 8501 --browser.gatherUsageStats false
 ```
 
-Open <http://127.0.0.1:8501>. Stop the app with **Ctrl+C** in that terminal.
-**Fictional dataset** starts with **Lantern demo**, the current example. Choose
-**Harbour demo** for a second invented catalog with different players, clubs,
-leagues, observed positions and rates. Each dataset loads through the same validated
-path and declares its own fixed scaling reference: five samples for Lantern,
-four for Harbour. Changing datasets clears the shortlist, notes, reference and
-search filters. Only these bundled fictional examples can be selected.
-Choose a **Reference player** and review the compact minutes/appearances summary.
-Search candidates by player or club name and use each candidate's **Add** button.
-Use **League** and **Observed position** to narrow the invented catalog. Search and
-filters combine before the five-result limit; the selected dataset's v2 scaling
-reference stays fixed. Observed labels come from fictional appearances, not inferred
-tactical roles.
-The shortlist count stays beside search. Candidate cards describe their two biggest
-rate differences in plain language; **Details** contains precise contributions.
-Full reference rates and coverage are under **Reference stats and method**.
+Open <http://127.0.0.1:8501>. Stop with **Ctrl+C**. Loopback binding, XSRF
+protection and disabled usage telemetry are the default local configuration.
 
-The shortlist appears beside results on desktop and below them on narrow screens.
-Save multiple samples, select **Players to compare**, and review their minutes,
-appearances and v2 rates. Comparison cards stack on mobile. **Remove** deletes one
-saved sample; **Clear shortlist** starts over. **Fictional demo** and the provisional
-eligibility criteria remain visible above search.
+**Find a match** starts with a player, club and reference season. Choose candidate
+seasons independently, then narrow the target pool by competition, observed
+position, exposure or verified age. Name and club search handle accents. Missing
+metadata stays unavailable. Filters narrow candidates without refitting the model;
+exact ties share a rank, and the same person is excluded across spells and seasons.
 
-Add a short note to each saved player to remember why you picked them. Notes stay
-in the current session when you change the reference. Removing a player or clearing
-the shortlist removes their notes too. Use **Download fictional shortlist (.md)**
-to save the current reference, every saved candidate, notes, recorded exposure and
-v2 comparison details. Apply note edits before downloading. The file is labelled
-fictional and updates when you change the reference.
+Result rows show the club, period and exposure. Open a match detail for raw rates,
+units, differences, scales, weights and contributions. **Style groups** explains
+measured centroid tendencies and lists members and representatives. The optional
+style map is a labelled PCA projection; ranks still use the full feature space.
+Groups are unavailable when separation, size or stability checks fail.
 
-The shortlist lasts for the current Streamlit session. Changing the reference
-player keeps saved samples and recalculates their distances with the same fixed
-fit. League, observed-position and search filters leave the shortlist available,
-including results with zero eligible candidates. An ineligible reference keeps recorded rates visible and
-marks candidate distances unavailable. Expand exclusions for actual exposure,
-thresholds and missing-input coverage. Equal distances share a group; display order
-does not break a tie. See [the fictional scouting walkthrough](docs/scouting-workflow.md).
+**Compare** accepts two to four compatible player-periods. Charts have table
+alternatives and narrow-screen layouts. Counts, efficiency, exposure and source
+coverage remain separate from activity distance. Same-person periods may be viewed
+descriptively without emitting a replacement distance.
 
-The app validates and builds both bundled fictional examples in memory. Malformed
-bundles show a clear error and stop the workflow. It needs no credential,
-private cache, generated output or network connection. Players, clubs and statistics
-are invented. Each dataset's scaling reference and the minimum of 90 minutes and two
-appearances stay fixed when reference players or filters change. Ineligible examples
-remain selectable so their unavailable inputs and exclusion reasons can be inspected.
+Save candidates to named **Shortlists**, add plain-text observations and undo a
+removal or clear. **Prepare downloads** captures the saved workspace after editing;
+download portable JSON or a Markdown report with current model evidence and source
+limits. Import previews validate before replacing the session's lists. Stale periods
+keep their original identity and notes. Notes stay local to the current session;
+download a workspace to retain them between sessions.
 
-The interface uses version 2: passes, dribbles, provider-recorded duels and **Shots
-excluding blocks**, with visible feature contributions. Its 90-minute and two-appearance
-thresholds are provisional demonstration settings.
-The interface uses the same package functions as the CLI. It has no real-data mode,
-provider controls or live-data exports. The Markdown download contains only the
-fictional session shortlist. Streamlit usage-statistics collection is disabled
-in the local configuration.
+The fictional example contains sixty invented people across two seasons. Its fixed
+model was trained on the earlier season; the app never trains on page interaction.
+**Model & data** explains definitions, available periods, training and limitations.
+Approved local portraits work offline and carry credits; unavailable images use
+initials. Local light/dark appearance is available in the header.
+
+See [model training](docs/model.md), [portable workspaces](docs/workspace.md),
+[historical adapters](docs/historical.md), [portrait assets](docs/assets.md) and
+[operator build/verify/activate/rollback/restore](docs/operator.md).
+
+The original Lantern/Harbour comparison interface remains reproducible:
+
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run examples/baseline_app.py
+```
+
+Its [walkthrough](docs/scouting-workflow.md) describes that baseline interface.
 
 ## Offline example
 

@@ -14,7 +14,7 @@ from style_xi.storage import digest
 from style_xi.ui import (MAX_NOTE_LENGTH, _save_comparison_selection, _save_shortlist_note,
                          contributor_text, demo_data, neighbour_rows)
 
-APP = Path(__file__).resolve().parents[1] / "app.py"
+APP = Path(__file__).resolve().parents[1] / "examples" / "baseline_app.py"
 
 
 def profile_key(player):
