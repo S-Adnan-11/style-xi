@@ -24,6 +24,7 @@ MODEL_KEYS = {
 }
 _TRANSFORM_KEYS = ("feature_contract", "feature_specs", "feature_order", "active_features",
                    "dropped_features", "scaling", "distance", "center", "scale", "weights")
+MIXED_OUTFIELD_LABEL = "Outfield (mixed observations)"
 
 
 def _finite(value, *, nonnegative=False):
@@ -40,12 +41,18 @@ def _hashes(model):
     return model
 
 
-def _settings(min_minutes, min_appearances):
+def _settings(min_minutes, min_appearances, eligible_positions=None):
     if (not _finite(min_minutes, nonnegative=True) or min_minutes > 1e7
             or type(min_appearances) is not int or not 1 <= min_appearances <= 10000):
         raise DataError("invalid_model_exposure_policy")
+    positions = list(OUTFIELD_POSITIONS) if eligible_positions is None else eligible_positions
+    allowed = (*OUTFIELD_POSITIONS, MIXED_OUTFIELD_LABEL)
+    if (not isinstance(positions, (list, tuple)) or not positions
+            or any(not isinstance(p, str) or p not in allowed for p in positions)
+            or len(set(positions)) != len(positions)):
+        raise DataError("invalid_model_observed_position_policy")
     return {"min_minutes": min_minutes, "min_appearances": min_appearances,
-            "positions": list(OUTFIELD_POSITIONS)}
+            "positions": list(positions)}
 
 
 def eligibility(model, period):
@@ -106,7 +113,7 @@ def _validate_model(model):
         raise DataError("unsupported_style_model_transform")
     settings = model["eligibility"]
     if (not isinstance(settings, dict) or set(settings) != {"min_minutes", "min_appearances", "positions"}
-            or _settings(settings.get("min_minutes"), settings.get("min_appearances")) != settings):
+            or _settings(settings.get("min_minutes"), settings.get("min_appearances"), settings.get("positions")) != settings):
         raise DataError("invalid_model_exposure_policy")
     scopes = model["inference_scopes"]
     if not isinstance(scopes, list) or not 1 <= len(scopes) <= 1000:
@@ -265,7 +272,8 @@ def train_model(periods, *, training_ids, feature_keys=None, scaling="standard",
                 k_values=(2, 3, 4, 5, 6, 7, 8), cluster_min_size=5, min_silhouette=0.08,
                 min_stability=0.6, min_minutes=180, min_appearances=3, metadata=None,
                 min_cluster_fraction=0.02, max_cluster_fraction=0.8,
-                min_cluster_training_samples=40, cluster_selection_tolerance=0.01, n_init=20):
+                min_cluster_training_samples=40, cluster_selection_tolerance=0.01, n_init=20,
+                eligible_positions=None):
     """Fit only the explicit training IDs. Other catalog rows define supported scopes."""
     index = index_periods(periods)
     if (not isinstance(training_ids, (list, tuple)) or len(training_ids) < 3
@@ -306,7 +314,7 @@ def train_model(periods, *, training_ids, feature_keys=None, scaling="standard",
     scopes = sorted({canonical(scope_key(p)): scope_key(p) for p in periods
                      if p["feature_contract"] == contract}.values(), key=canonical)
     model = {"feature_contract": contract, "feature_order": keys, "feature_specs": specs,
-             "inference_scopes": scopes, "eligibility": _settings(min_minutes, min_appearances)}
+             "inference_scopes": scopes, "eligibility": _settings(min_minutes, min_appearances, eligible_positions)}
     if any(_eligibility(model, p) for p in training):
         raise DataError("training_contains_ineligible_player_period")
     source_use = set()

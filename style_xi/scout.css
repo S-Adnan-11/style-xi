@@ -1,0 +1,101 @@
+:root {
+  --sx-ground: #f5f7fb;
+  --sx-surface: #ffffff;
+  --sx-ink: #172c47;
+  --sx-muted: #52647a;
+  --sx-rule: #c9d2de;
+  --sx-accent: #a93625;
+  --sx-wash: #e7edf5;
+  --sx-focus: #2363af;
+}
+.stApp, [data-testid="stHeader"] {background: var(--sx-ground); color: var(--sx-ink)}
+.stMainBlockContainer {max-width: 1440px; padding: 4.5rem 2.5rem 4rem}
+.stApp p, .stApp li {font-size: 1rem; line-height: 1.55}
+.stApp h1, .stApp h2, .stApp h3, .sx-name, .sx-brand {font-family: "Barlow Condensed", sans-serif; font-weight: 600; letter-spacing: -.015em; color: var(--sx-ink)}
+.stApp h1 {font-size: clamp(2.4rem, 3.8vw, 3.6rem); line-height: 1.05; padding: .2rem 0 .65rem}
+.stApp h2 {font-size: 2rem; padding-top: 1.15rem}
+.stApp h3 {font-size: 1.6rem}
+.stApp :is(p,label,summary,button,input,textarea) {color: var(--sx-ink)}
+.stApp :is([data-testid="stCaptionContainer"],[data-testid="stCaption"]) p,
+.stApp p:has(+ [data-testid="stEmpty"]) {color: var(--sx-muted); font-size: .875rem}
+.stApp :is([data-testid="stCaptionContainer"],[data-testid="stCaption"]) {opacity:1}
+.stApp [data-testid="stWidgetLabel"] p {font-size: .875rem; font-weight: 600}
+.stApp input, .stApp textarea {caret-color: var(--sx-accent)}
+.stApp :is(input,textarea)::placeholder {color:var(--sx-muted);opacity:1}
+.stApp ::selection {background: var(--sx-accent); color: white}
+.stApp :is(button,input,textarea,a,[role="combobox"]):focus-visible {outline: 3px solid var(--sx-focus); outline-offset: 3px}
+.stApp :is(input,textarea,[data-baseweb="select"]>div) {background: var(--sx-surface); color: var(--sx-ink)}
+.stApp button {min-height: 44px; min-width:24px; border-radius: 6px; font-size: .9rem; background:var(--sx-surface); color:var(--sx-ink)}
+.stApp [data-testid="stMultiSelect"] button {min-width:24px}
+.stApp button[kind="primary"] {background: #a93625; color: white; border-color: #a93625}
+.stApp button[kind="primary"] p {color: white}
+.stApp button:disabled {opacity: .6}
+.stApp a {color: var(--sx-accent); text-underline-offset: .2em}
+.sx-brand {font-size: 2.5rem; line-height: 1; margin: .25rem 0 .5rem}
+.sx-brand span {color: var(--sx-accent)}
+.sx-brand-note {font-size: .875rem; color: var(--sx-muted); margin: 0}
+.st-key-sx_navigation {padding: .5rem 0 .8rem; border-top: 1px solid var(--sx-rule); border-bottom: 1px solid var(--sx-rule); margin-bottom: 1.25rem}
+.st-key-sx_navigation [role="radiogroup"] {gap: .55rem 1.5rem}
+.st-key-sx_navigation label {min-height: 44px; align-items: center}
+.stApp .st-key-sx_header [data-testid="stPopoverButton"] div[aria-hidden="true"]:has([data-testid="stIconMaterial"]) {display:none}
+.st-key-sx_reference {background: #172c47; color: white; padding: 1.5rem; border-radius: 12px}
+.st-key-sx_reference :is(h1,h2,h3,p,label,summary) {color: white}
+.st-key-sx_reference [data-testid="stCaptionContainer"] p {color: #cbd9ea}
+.st-key-sx_reference [data-testid="stWidgetLabel"] p {color: white}
+.st-key-sx_reference :is(input,[data-baseweb="select"]>div) {color: #172c47; background: white}
+.stApp .st-key-sx_reference input::placeholder {color:#52647a;opacity:1}
+.st-key-sx_reference .sx-avatar {background: #314a68; color: white}
+.sx-avatar {display: flex; align-items: center; justify-content: center; width: 76px; height: 88px; border-radius: 6px; background: var(--sx-wash); color: var(--sx-ink); font: 600 2.1rem "Barlow Condensed",sans-serif; flex-shrink: 0}
+.sx-photo-window {position:relative;width:88px;aspect-ratio:11/13;overflow:hidden;border-radius:6px;background:var(--sx-wash)}
+.stApp .sx-name {font-size: 2rem; line-height: 1.1; margin: 0 0 .35rem; overflow-wrap: anywhere}
+.sx-meta {font-size: .875rem; color: var(--sx-muted); margin: 0; overflow-wrap: anywhere}
+.stApp .sx-distance {font-variant-numeric: tabular-nums; font-size: 1.7rem; font-weight: 650; color: var(--sx-accent); margin: 0; line-height: 1.15}
+.sx-distance-block {min-width:88px}
+.sx-distance-label {font-size: .875rem; color: var(--sx-muted); margin: .2rem 0 .7rem}
+.sx-result-head {display:flex; align-items:center; gap:1rem}
+.sx-result-head .sx-rank {font-size: .875rem; color: var(--sx-muted); min-width: 1.5rem; font-variant-numeric:tabular-nums}
+.sx-feature-line {display: flex; gap: 1rem; justify-content:space-between; border-bottom:1px solid var(--sx-rule); padding:.55rem 0; font-size:.9rem}
+.sx-feature-line strong {font-variant-numeric:tabular-nums; white-space:nowrap}
+.stApp [data-testid="stExpander"] {border-color: var(--sx-rule); border-radius:6px; background:var(--sx-surface)}
+.stApp [data-testid="stExpander"] summary:is(:hover,:focus-visible) {background:var(--sx-wash);color:var(--sx-ink)}
+.stApp [data-testid="stExpander"] summary:is(:hover,:focus-visible) p {color:var(--sx-ink)}
+.stApp .st-key-sx_reference [data-testid="stExpander"] {background:#223c5a;border-color:#536c8a}
+.stApp .st-key-sx_reference [data-testid="stExpander"] summary:is(:hover,:focus-visible) {background:#314a68;color:white}
+.stApp .st-key-sx_reference [data-testid="stExpander"] summary:is(:hover,:focus-visible) p {color:white}
+.stApp .st-key-sx_reference a {color:white;background:#314a68;border-color:#536c8a}
+.stApp .st-key-sx_reference :focus-visible {outline-color:#9dc8ff}
+.stApp [data-testid="stDataFrame"] {font-variant-numeric:tabular-nums}
+.sx-table-scroll {width:100%;max-width:100%;overflow-x:auto;border:1px solid var(--sx-rule);border-radius:6px}
+.sx-table-scroll:focus-visible {outline:3px solid var(--sx-focus);outline-offset:3px}
+.sx-table-scroll table {border-collapse:collapse;min-width:720px;color:var(--sx-ink);background:var(--sx-surface);font-size:.875rem}
+.sx-table-scroll caption {text-align:start;font-weight:600;padding:.75rem}
+.sx-table-scroll :is(th,td) {text-align:start;padding:.65rem;border-bottom:1px solid var(--sx-rule)}
+.sx-table-scroll th {background:var(--sx-wash)}
+.st-key-sx_match_results > div {gap: .5rem}
+.st-key-sx_match_results [data-testid="stCaptionContainer"] {margin-bottom:0}
+.stApp hr {border-color: var(--sx-rule)}
+.sx-scope {font-size:.875rem; color:var(--sx-muted); padding:.4rem 0 .8rem}
+@media(max-width: 760px) {
+  .stMainBlockContainer {padding: 4rem 1rem 3rem}
+  .sx-brand {font-size:2.1rem}
+  .st-key-sx_header .sx-brand {font-size:1.75rem}
+  .st-key-sx_header .sx-brand-note {display:none}
+  .stApp .st-key-sx_header [data-testid="stColumn"] {min-width:5rem;flex:1 1 5rem}
+  .stApp .st-key-sx_header [data-testid="stColumn"]:nth-child(2) {min-width:min(100%,7rem);flex:1 1 7rem}
+  .stApp .st-key-sx_header [data-testid="stColumn"]:nth-child(3) {min-width:5rem;flex:0 0 5rem}
+  .stApp .st-key-sx_header [data-testid="stHorizontalBlock"] {flex-wrap:wrap;gap:.5rem;align-items:end}
+  .st-key-sx_header button {padding:.25rem .4rem}
+  .stApp h1 {font-size:2.5rem}
+  .st-key-sx_reference {padding:1rem}
+  .st-key-sx_navigation [role="radiogroup"] {gap:.15rem .8rem; flex-wrap:wrap}
+  .stApp .sx-name {font-size:1.75rem}
+  .sx-avatar {width:64px;height:76px}
+  .sx-photo-window {width:64px}
+  .stApp [data-testid="stHorizontalBlock"] {flex-wrap:wrap}
+  .stApp [data-testid="stColumn"] {min-width: min(100%, 240px)}
+  .st-key-sx_match_results [data-testid="stHorizontalBlock"] {gap:.6rem}
+  .st-key-sx_match_results [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(1) {min-width:64px;flex:0 0 64px}
+  .st-key-sx_match_results [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(2) {min-width:calc(100% - 80px);flex:1 1 calc(100% - 80px)}
+  .st-key-sx_match_results [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(3) {min-width:100%;flex:1 1 100%}
+}
+@media(prefers-reduced-motion: reduce) {*,*::before,*::after {scroll-behavior:auto !important; animation:none !important;transition:none !important}}

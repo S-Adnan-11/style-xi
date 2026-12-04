@@ -33,6 +33,13 @@ club spells and verified cross-source identities. Age filters require explicitly
 verified metadata. Unavailable inputs and unsupported observed positions produce
 reasons, rather than fabricated values.
 
+The default observed-position policy accepts stable Defender, Midfielder and
+Forward labels. An explicitly reviewed source recipe can instead include the
+literal `Outfield (mixed observations)` label through `eligible_positions`.
+That label records known outfield observations; it does not infer a majority
+position or permit unknown or goalkeeper observations. The exact allowed labels
+remain in the frozen model and serving authorization.
+
 `explain_pair` returns raw differences, scales, weights and squared contributions.
 Those contributions add to squared Euclidean distance. Exact full-precision ties
 share a rank; the stable identifier only orders their display. `project_period`
