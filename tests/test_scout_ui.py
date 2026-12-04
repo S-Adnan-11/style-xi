@@ -2,6 +2,7 @@
 
 import os
 import hashlib
+from copy import deepcopy
 from pathlib import Path
 import tempfile
 import unittest
@@ -13,6 +14,7 @@ from style_xi.demo import load_demo
 from style_xi.artifacts import ArtifactStore, publish_candidate
 from style_xi import workspace as ws
 from style_xi.scout_ui import demo_bundle
+from style_xi.periods import period_key, search_periods
 from style_xi.storage import atomic_json, digest
 
 APP = Path(__file__).resolve().parents[1] / "app.py"
@@ -44,6 +46,21 @@ class ScoutingInterfaceTests(unittest.TestCase):
         self.assertEqual(digest(load_demo()["model"]), before)
         app.multiselect(key="sx_target_seasons").set_value([]).run()
         self.assertTrue(any("No eligible candidates" in x.value for x in app.info))
+
+    def test_initial_reference_prefers_supported_full_sample_but_keeps_explicit_short_choice(self):
+        bundle = load_demo()
+        full = next(p for p in search_periods(bundle["periods"]) if p["season_label"] == "2025/26")
+        short = deepcopy(full)
+        short.update(period_end="2025-08-31", minutes=90, appearances=1,
+                     source_matches=full["source_matches"][:1])
+        short["period_id"] = period_key(short["identity"], short["period_start"], short["period_end"], short["spell_id"])
+        bundle["periods"].append(short)
+        with patch("style_xi.scout_ui.demo_bundle", return_value=bundle):
+            app = self.app()
+            self.assertEqual(app.selectbox(key="sx_reference_id").value, full["period_id"])
+            app.selectbox(key="sx_reference_id").set_value(short["period_id"]).run()
+        self.assertEqual(len(app.exception), 0)
+        self.assertTrue(any("insufficient exposure" in warning.value for warning in app.warning))
 
     def test_save_note_clear_undo_and_session_isolation(self):
         app = self.app()

@@ -2,6 +2,7 @@
 
 import base64
 from collections import Counter
+from datetime import date
 from html import escape
 import os
 from pathlib import Path
@@ -84,6 +85,16 @@ def _choices_key(name, choices):
     st.session_state[name + "_revision"] = revision
     base = _control_key(name)
     return base if revision == 0 else f"{base}_r{revision}"
+
+
+def _initial_reference(found, model):
+    eligible = [period for period in found if not eligibility(model, period)]
+    pool = eligible or found
+    person = pool[0]["person_id"]
+    return max((period for period in pool if period["person_id"] == person),
+               key=lambda period: ((date.fromisoformat(period["period_end"]) -
+                                    date.fromisoformat(period["period_start"])).days,
+                                   period["minutes"]))["period_id"]
 
 
 def _style(appearance):
@@ -243,8 +254,9 @@ def _find(bundle, capabilities, asset_root):
             st.session_state["sx_reference_season_saved"] = season
             found = [p for p in found if p["season_label"] == season]
             options = [p["period_id"] for p in found]
+            initial = remembered if remembered in options else _initial_reference(found, model)
             reference_id = st.selectbox("Player, club and period", options,
-                                       index=options.index(remembered) if remembered in options else 0,
+                                       index=options.index(initial),
                                        format_func=lambda k: _period_label(index[k]), key=_choices_key("sx_reference_id", options))
             st.session_state["sx_reference"] = reference_id
             reference = index[reference_id]
