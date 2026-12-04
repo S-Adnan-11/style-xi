@@ -510,7 +510,7 @@ def _shortlists(bundle, capabilities):
     with d2:
         report = ws.export_report(prepared, periods=bundle["periods"], context={"dataset_label": bundle["dataset_id"],
             "model_id": bundle["model"]["model_id"], "feature_contract": bundle["model"]["feature_contract"],
-            "source_credit": bundle["dataset_card"].get("credit", ""),
+            "source_credit": bundle["dataset_card"].get("source_credit", bundle["dataset_card"].get("credit", "")),
             "limitations": bundle["model_card"].get("limitations", []),
             "reference_period_id": st.session_state.get("sx_reference", "")},
             model=bundle["model"] if "retrieval" in capabilities else None)
