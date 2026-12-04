@@ -45,6 +45,7 @@ has these fields:
 | `decision` | `fictional` or bounded `private_statistical_style` |
 | `evidence_sha256` | External review/evaluation receipt digest |
 | `hold_watch` | Optional `{path, sha256}` for an external hold registry under the register's parent |
+| `asset_watch` | Optional `{path, sha256}` for an external asset-rights/revocation manifest |
 
 The verifier requires every training period in the catalog and reconciles the
 training population digest. Held fixtures are checked across training and serving
@@ -54,7 +55,9 @@ joblib objects are accepted.
 
 `activate` verifies a registered candidate before atomically switching
 `active.json`, preserving the previous version. `rollback` re-verifies that
-previous version. `restore` verifies an approved pack and recreates it at a fresh
+previous version. Repeat `--artifact-id` to activate a set of model packs together;
+rollback restores the previous set. The app offers only active, approved packs.
+`restore` verifies an approved pack and recreates it at a fresh
 destination, including available approved rasters; it does not overwrite or
 approve the restored copy. Register its verified digests separately before use.
 

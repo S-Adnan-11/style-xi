@@ -15,6 +15,7 @@ from .storage import DataError, atomic_json, canonical, digest, exclusive
 
 MAX_BUNDLE_BYTES = 64 * 1024 * 1024
 MAX_TRUST_BYTES = 1024 * 1024
+MAX_POINTER_BYTES = 32768
 CAPABILITIES = frozenset({"profiles", "retrieval", "clusters", "historical", "export"})
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 SLUG = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}\Z")
@@ -91,6 +92,10 @@ def _read(path, maximum):
         raise DataError("artifact_unreadable") from None
 
 
+def read_document(path, *, maximum=MAX_BUNDLE_BYTES):
+    return bounded_json(_read(path, maximum), maximum=maximum)
+
+
 def _validate_bundle(bundle, *, held_matches=()):
     from .model import validate_model
     from .periods import index_periods
@@ -137,6 +142,7 @@ def validate_bundle(bundle, *, held_matches=()):
 
 
 def make_bundle(dataset_id, periods, model, *, model_card, dataset_card, assets=()):
+    _require(isinstance(periods, (list, tuple)) and isinstance(assets, (list, tuple)), "invalid_bundle_inputs")
     bundle = {"schema_version": 1, "kind": "style_xi_model_bundle", "dataset_id": dataset_id,
               "periods": list(periods), "model": model, "model_card": model_card,
               "dataset_card": dataset_card, "assets": list(assets)}
@@ -197,7 +203,8 @@ class ArtifactStore:
             _require(isinstance(artifact_id, str) and SLUG.fullmatch(artifact_id), "register_id")
             fields = {"directory", "sha256", "model_sha256", "periods_sha256", "capabilities",
                       "revoked", "decision", "evidence_sha256"}
-            _require(isinstance(entry, dict) and set(entry) in (fields, fields | {"hold_watch"}), "register_entry")
+            _require(isinstance(entry, dict) and fields <= set(entry)
+                     and set(entry) - fields <= {"hold_watch", "asset_watch"}, "register_entry")
             _relative(self.trust_file.parent, entry["directory"])
             _require(all(isinstance(entry[k], str) and HEX.fullmatch(entry[k]) for k in
                          ("sha256", "model_sha256", "periods_sha256", "evidence_sha256")), "register_digest")
@@ -205,12 +212,14 @@ class ArtifactStore:
                      and all(isinstance(item, str) for item in entry["capabilities"])
                      and len(entry["capabilities"]) == len(set(entry["capabilities"]))
                      and set(entry["capabilities"]) <= CAPABILITIES and type(entry["revoked"]) is bool
+                     and isinstance(entry["decision"], str)
                      and entry["decision"] in {"fictional", "private_statistical_style"}, "register_policy")
-            watch = entry.get("hold_watch")
-            if watch is not None:
-                _require(isinstance(watch, dict) and set(watch) == {"path", "sha256"}
-                         and isinstance(watch["sha256"], str) and HEX.fullmatch(watch["sha256"]), "hold_watch_schema")
-                _relative(self.trust_file.parent, watch["path"])
+            for name in ("hold_watch", "asset_watch"):
+                watch = entry.get(name)
+                if watch is not None:
+                    _require(isinstance(watch, dict) and set(watch) == {"path", "sha256"}
+                             and isinstance(watch["sha256"], str) and HEX.fullmatch(watch["sha256"]), "review_watch_schema")
+                    _relative(self.trust_file.parent, watch["path"])
         return trust
 
     def _allowed(self, trust, artifact_id, capability):
@@ -218,10 +227,11 @@ class ArtifactStore:
         entry = trust["artifacts"][artifact_id]
         _require(not entry["revoked"], "revoked")
         _require(capability in entry["capabilities"], "capability_unavailable")
-        watch = entry.get("hold_watch")
-        if watch is not None:
-            raw = _read(_relative(self.trust_file.parent, watch["path"]), MAX_TRUST_BYTES)
-            _require(hashlib.sha256(raw).hexdigest() == watch["sha256"], "hold_policy_changed")
+        for name, code in (("hold_watch", "hold_policy_changed"), ("asset_watch", "asset_policy_changed")):
+            watch = entry.get(name)
+            if watch is not None:
+                raw = _read(_relative(self.trust_file.parent, watch["path"]), MAX_TRUST_BYTES)
+                _require(hashlib.sha256(raw).hexdigest() == watch["sha256"], code)
         return entry
 
     def check_allowed(self, artifact_id, *, capability="profiles"):
@@ -240,30 +250,63 @@ class ArtifactStore:
                  and digest(bundle["periods"]) == entry["periods_sha256"] == receipt.get("periods_sha256"), "component_digest_mismatch")
         return bundle
 
-    def active_id(self):
-        self.trust()  # Re-read even on a warm session: changed/revoked trust fails closed.
-        pointer = bounded_json(_read(self.trust_file.parent / "active.json", 4096), maximum=4096)
+    def _pointer(self):
+        trust = self.trust()  # Re-read even on a warm session.
+        pointer = read_document(self.trust_file.parent / "active.json", maximum=MAX_POINTER_BYTES)
         _require(set(pointer) == {"schema_version", "active", "previous"}
                  and type(pointer["schema_version"]) is int and pointer["schema_version"] == 1,
                  "active_schema")
-        return pointer["active"]
+        for field in ("active", "previous"):
+            value = pointer[field]
+            if field == "previous" and value is None:
+                continue
+            ids = [value] if isinstance(value, str) else value
+            _require(isinstance(ids, list) and 1 <= len(ids) <= 100
+                     and all(isinstance(item, str) and item in trust["artifacts"] for item in ids)
+                     and len(ids) == len(set(ids)), "active_schema")
+        return pointer
+
+    def active_ids(self):
+        value = self._pointer()["active"]
+        return [value] if isinstance(value, str) else list(value)
+
+    def active_id(self):
+        ids = self.active_ids()
+        _require(len(ids) == 1, "multiple_active_packs_choose_one")
+        return ids[0]
 
     def load_active(self, *, capability="profiles"):
         return self.load(self.active_id(), capability=capability)
 
     def activate(self, artifact_id):
+        _require(isinstance(artifact_id, str) and SLUG.fullmatch(artifact_id), "activation_id")
+        return self._activate(artifact_id)
+
+    def activate_many(self, artifact_ids):
+        _require(isinstance(artifact_ids, list) and 1 <= len(artifact_ids) <= 100
+                 and all(isinstance(item, str) for item in artifact_ids)
+                 and len(set(artifact_ids)) == len(artifact_ids), "activation_set")
+        return self._activate(list(artifact_ids))
+
+    def _activate(self, value):
         with exclusive(self.trust_file.parent / "activation.lock"):
-            self.load(artifact_id)
+            ids = [value] if isinstance(value, str) else value
+            for artifact_id in ids:
+                self.load(artifact_id)
             pointer_file = self.trust_file.parent / "active.json"
-            previous = self.active_id() if pointer_file.exists() else None
-            atomic_json(pointer_file, {"schema_version": 1, "active": artifact_id, "previous": previous})
-        return artifact_id
+            previous = self._pointer()["active"] if pointer_file.exists() else None
+            planned = {"schema_version": 1, "active": value, "previous": previous}
+            _require(len(canonical(planned)) + 1 <= MAX_POINTER_BYTES, "active_size_limit")
+            atomic_json(pointer_file, planned)
+        return value
 
     def rollback(self):
         with exclusive(self.trust_file.parent / "activation.lock"):
-            pointer = bounded_json(_read(self.trust_file.parent / "active.json", 4096), maximum=4096)
+            pointer = self._pointer()
             target = pointer.get("previous")
-            self.load(target)
+            for artifact_id in ([target] if isinstance(target, str) else target or []):
+                self.load(artifact_id)
+            _require(target is not None, "no_previous_activation")
             atomic_json(self.trust_file.parent / "active.json", {
                 "schema_version": 1, "active": target, "previous": pointer["active"]})
         return target
