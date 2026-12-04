@@ -12,7 +12,7 @@ from style_xi.similarity import fit_reference, identity, rank_candidates, select
 from style_xi.storage import DataError, digest
 from style_xi.ui import demo_data, discovery_candidates, neighbour_rows
 
-APP = Path(__file__).resolve().parents[1] / "app.py"
+APP = Path(__file__).resolve().parents[1] / "examples" / "baseline_app.py"
 
 
 class DiscoveryTests(unittest.TestCase):

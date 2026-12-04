@@ -11,7 +11,7 @@ from style_xi.similarity import identity, rank_candidates, selector
 from style_xi.storage import DataError
 from style_xi.ui import demo_data, shortlist_markdown
 
-APP = Path(__file__).resolve().parents[1] / "app.py"
+APP = Path(__file__).resolve().parents[1] / "examples" / "baseline_app.py"
 
 
 def key(player):
